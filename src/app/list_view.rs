@@ -59,7 +59,7 @@ const ROW_H_TASK: f32 = 40.0;
 const ROW_H_SUB: f32 = 34.0;
 const SUB_INDENT: f32 = 28.0;
 /// Inside a row: the drag handle, then the chevron, then the status mark, then the title.
-const GRIP_X: f32 = 11.0;
+const GRIP_X: f32 = 13.0;
 const CHEVRON_X: f32 = 28.0;
 const STATUS_X: f32 = 49.0;
 const TITLE_X: f32 = 72.0;
@@ -230,6 +230,8 @@ impl App {
             // Where every row was drawn, for the drag: top-level blocks (a task and its shown subtasks) and subtasks.
             let mut blocks: Vec<(String, Rect)> = Vec::new();
             let mut sub_rects: Vec<(String, String, Rect)> = Vec::new();
+            #[cfg(any(debug_assertions, test))]
+            let mut all_rects: Vec<(String, Option<String>, Rect)> = Vec::new();
             self.column_header(ui, p);
             for (i, task) in rows.iter().enumerate() {
                 let prev = if manual && i > 0 { Some(ids[i - 1].clone()) } else { None };
@@ -243,6 +245,8 @@ impl App {
                 if a.is_some() {
                     act = a;
                 }
+                #[cfg(any(debug_assertions, test))]
+                all_rects.push((task.id.clone(), None, rect));
                 let mut block = rect;
                 if group.is_some_and(|g| g.expanded) {
                     let subs = self.sub_rows(&task.id);
@@ -255,10 +259,16 @@ impl App {
                             act = a;
                         }
                         block = block.union(r);
+                        #[cfg(any(debug_assertions, test))]
+                        all_rects.push((sub.id.clone(), Some(task.id.clone()), r));
                         sub_rects.push((task.id.clone(), sub.id.clone(), r));
                     }
                 }
                 blocks.push((task.id.clone(), block));
+            }
+            #[cfg(any(debug_assertions, test))]
+            {
+                self.row_rects = all_rects;
             }
             ui.add_space(10.0);
             if let Some(d) = self.list_drag.clone() {
@@ -317,7 +327,8 @@ impl App {
             }
         }
         if ctx.input(|i| i.pointer.any_released()) {
-            let inside = view.contains(pos);
+            // A little slack above and below: the edges themselves are where the list scrolls.
+            let inside = view.expand2(vec2(0.0, 24.0)).contains(pos);
             let ids: Vec<String> = items.iter().map(|(id, _)| (*id).clone()).collect();
             self.list_drag = None;
             if inside && self.data.reorder(&d.id, &ids, to) {

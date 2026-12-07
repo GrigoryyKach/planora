@@ -59,13 +59,18 @@ pub struct Editor {
     new_check: String,
     new_sub: String,
     /// The subtask being dragged to a new place.
-    sub_drag: Option<String>,
+    pub(super) sub_drag: Option<String>,
     focus_title: bool,
     /// Put the cursor in the "Add subtask" field (set when "Add subtask" was chosen in a menu).
     pub focus_sub: bool,
 }
 
 impl Editor {
+    /// Cancels a subtask drag in progress. `true` if there was one (Esc then stops there, the editor stays open).
+    pub fn cancel_sub_drag(&mut self) -> bool {
+        self.sub_drag.take().is_some()
+    }
+
     pub fn new(id: String) -> Self {
         Editor {
             id,

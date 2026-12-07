@@ -23,6 +23,8 @@ use crate::tray::Tray;
 
 mod calendar_view;
 mod dialogs;
+#[cfg(test)]
+mod drag_tests;
 mod editor;
 mod export;
 mod forms;
@@ -122,6 +124,12 @@ pub struct App {
     pub settings_msg: Option<String>,
     pub backups: Vec<(NaiveDate, PathBuf)>,
     pub sidebar_drag: Option<String>,
+    /// Where the list rows were drawn last frame (id, parent, rect): for the debug demo and the tests.
+    #[cfg(any(debug_assertions, test))]
+    pub row_rects: Vec<(String, Option<String>, Rect)>,
+    /// Frame counter of the scripted demo drag (debug builds with `PLANORA_DATA_DIR` only).
+    #[cfg(debug_assertions)]
+    pub demo_frame: u32,
     /// Where the task side panel was drawn last frame (for the click-outside rule).
     editor_rect: Option<Rect>,
     /// A task was opened during this frame (so the same click must not also close the panel).
@@ -237,6 +245,10 @@ impl App {
             settings_msg: None,
             backups: storage::list_backups(&dir),
             sidebar_drag: None,
+            #[cfg(any(debug_assertions, test))]
+            row_rects: Vec::new(),
+            #[cfg(debug_assertions)]
+            demo_frame: 0,
             editor_rect: None,
             editor_touched: false,
             modal_was_open: false,
@@ -668,7 +680,10 @@ impl App {
         }
         // Escape closes the top-most thing. An open dropdown or context menu gets it first.
         if !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
-            if self.picker.is_some() {
+            // A drag in progress is cancelled first: the row goes back and nothing else closes.
+            if self.list_drag.take().is_some() {
+            } else if self.editor.as_mut().is_some_and(|e| e.cancel_sub_drag()) {
+            } else if self.picker.is_some() {
                 self.picker = None;
             } else if self.dialog.is_some() {
                 self.dialog = None;
@@ -795,6 +810,39 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        self.draw(ui);
+    }
+
+    /// Debug builds only, and only with `PLANORA_DATA_DIR` (a throwaway folder): `PLANORA_DEMO_DRAG=<row>:<dy>` grabs the
+    /// handle of the <row>-th top-level task and drags it <dy> px down (negative: up), then holds the button. It
+    /// feeds synthetic events to egui itself, so no OS input is needed.
+    #[cfg(debug_assertions)]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let (Some(_), Ok(spec)) = (std::env::var_os("PLANORA_DATA_DIR"), std::env::var("PLANORA_DEMO_DRAG")) else { return };
+        let mut it = spec.split(':');
+        let (Some(row), Some(dy)) = (it.next().and_then(|s| s.parse::<usize>().ok()), it.next().and_then(|s| s.parse::<f32>().ok())) else { return };
+        self.demo_frame += 1;
+        ctx.request_repaint();
+        let f = self.demo_frame;
+        let Some(r) = self.row_rects.iter().filter(|r| r.1.is_none()).nth(row).map(|r| r.2) else { return };
+        let grip = egui::pos2(r.left() + 13.0, r.center().y);
+        let at = |k: f32| grip + egui::vec2(0.0, dy * k);
+        let btn = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        if f == 40 {
+            raw.events.push(egui::Event::PointerMoved(grip));
+        } else if f == 42 {
+            raw.events.push(btn(grip, true));
+        } else if (44..=70).contains(&f) {
+            raw.events.push(egui::Event::PointerMoved(at((f - 43) as f32 / 27.0)));
+        } else if f > 70 {
+            raw.events.push(egui::Event::PointerMoved(at(1.0)));
+        }
+    }
+}
+
+impl App {
+    /// One frame of the whole window (the sidebar, the central area, the side panel and the overlays).
+    pub(crate) fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         let p = Pal::of(ui.visuals().dark_mode);
         self.handle_keys(&ctx);
