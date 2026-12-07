@@ -22,6 +22,19 @@ pub enum SubtaskError {
     Recurring,
 }
 
+/// Result of `Data::count_items`.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct ItemCounts {
+    /// Done tasks and subtasks.
+    pub done: usize,
+    /// Everything except cancelled.
+    pub total: usize,
+    /// Neither done nor cancelled.
+    pub open: usize,
+    /// Nearest deadline among the open ones.
+    pub next_deadline: Option<chrono::NaiveDate>,
+}
+
 impl Data {
     /// Subtasks of `parent`, in their order.
     pub fn subtasks_of(&self, parent: &str) -> Vec<&Task> {
@@ -41,7 +54,7 @@ impl Data {
     pub fn subtask_progress(&self, parent: &str) -> (usize, usize) {
         let subs = self.subtasks_of(parent);
         let total = subs.iter().filter(|s| !s.is_cancelled()).count();
-        let done = subs.iter().filter(|s| s.status == Some(Status::Done)).count();
+        let done = subs.iter().filter(|s| s.status == Status::Done).count();
         (done, total)
     }
 
@@ -55,6 +68,28 @@ impl Data {
     pub fn all_subtasks_done(&self, parent: &str) -> bool {
         let (done, total) = self.subtask_progress(parent);
         total > 0 && done == total
+    }
+
+    /// Work counted the way people see it: every task and every subtask is one item. `scope` picks the items
+    /// (subtasks share their parent's profile and project, so one test on the task is enough).
+    pub fn count_items(&self, scope: impl Fn(&Task) -> bool) -> ItemCounts {
+        let mut c = ItemCounts::default();
+        for t in self.tasks.iter().filter(|t| scope(t)) {
+            if t.status != Status::Cancelled {
+                c.total += 1;
+            }
+            if t.status == Status::Done {
+                c.done += 1;
+            }
+            if !t.is_closed() {
+                c.open += 1;
+                c.next_deadline = match (c.next_deadline, t.deadline) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+        }
+        c
     }
 
     /// Can `id` become a subtask of `parent`? (The depth guard.)
@@ -141,6 +176,45 @@ impl Data {
         true
     }
 
+    /// Moves the task `id` (a top-level task together with its subtasks, or a single subtask) inside the list a
+    /// view shows. `visible` holds the ids of the siblings that are displayed, in display order (the dragged task
+    /// included); `to` is the number of the *other* displayed tasks that end up before it.
+    ///
+    /// The task is placed right before the displayed task that follows it, or right after the last displayed one
+    /// (with that task's subtasks). Tasks that are not displayed (filtered out, hidden, other projects) keep their
+    /// order among themselves. Returns `false` and changes nothing when the task stays where it is.
+    pub fn reorder(&mut self, id: &str, visible: &[Id], to: usize) -> bool {
+        let Some(cur) = visible.iter().position(|v| v == id) else { return false };
+        let others: Vec<&Id> = visible.iter().filter(|v| v.as_str() != id).collect();
+        let to = to.min(others.len());
+        if to == cur || others.is_empty() || self.task(id).is_none() {
+            return false;
+        }
+        let in_block = |t: &Task, root: &str| t.id == root || t.parent_id.as_deref() == Some(root);
+        let anchor = others.get(to).map_or_else(|| others[others.len() - 1].clone(), |a| (*a).clone());
+        let after = to >= others.len();
+        if !self.tasks.iter().any(|t| t.id == anchor) {
+            return false;
+        }
+        let mut block = Vec::new();
+        let mut rest = Vec::with_capacity(self.tasks.len());
+        for t in std::mem::take(&mut self.tasks) {
+            if in_block(&t, id) {
+                block.push(t);
+            } else {
+                rest.push(t);
+            }
+        }
+        let at = if after {
+            rest.iter().rposition(|t| in_block(t, &anchor)).map_or(rest.len(), |i| i + 1)
+        } else {
+            rest.iter().position(|t| t.id == anchor).unwrap_or(rest.len())
+        };
+        rest.splice(at..at, block);
+        self.tasks = rest;
+        true
+    }
+
     /// Copies the parent's profile and project to its subtasks (call after the parent moved).
     pub fn sync_children(&mut self, parent: &str) {
         let Some((profile, project)) = self.task(parent).map(|p| (p.profile, p.project_id.clone())) else { return };
@@ -168,17 +242,17 @@ impl Data {
     /// Marks the task done together with all its open subtasks.
     pub fn complete_with_subtasks(&mut self, id: &str, now: NaiveDateTime) {
         for t in self.tasks.iter_mut().filter(|t| t.parent_id.as_deref() == Some(id) && !t.is_closed()) {
-            set_status(t, Some(Status::Done), now);
+            set_status(t, Status::Done, now);
         }
         if let Some(t) = self.task_mut(id) {
-            set_status(t, Some(Status::Done), now);
+            set_status(t, Status::Done, now);
         }
     }
 
     /// Marks only the task done and leaves its subtasks as they are.
     pub fn complete_only(&mut self, id: &str, now: NaiveDateTime) {
         if let Some(t) = self.task_mut(id) {
-            set_status(t, Some(Status::Done), now);
+            set_status(t, Status::Done, now);
         }
     }
 
@@ -349,17 +423,17 @@ mod tests {
         let ids: Vec<Id> = (0..4).map(|i| d.add_subtask(&a, &format!("s{i}"), now()).unwrap()).collect();
         assert_eq!(d.subtask_progress(&a), (0, 4));
         assert!(!d.all_subtasks_done(&a));
-        set_status(d.task_mut(&ids[0]).unwrap(), Some(Status::Done), now());
-        set_status(d.task_mut(&ids[1]).unwrap(), Some(Status::Cancelled), now());
+        set_status(d.task_mut(&ids[0]).unwrap(), Status::Done, now());
+        set_status(d.task_mut(&ids[1]).unwrap(), Status::Cancelled, now());
         // Cancelled subtasks are not counted at all.
         assert_eq!(d.subtask_progress(&a), (1, 3));
         assert_eq!(d.open_subtask_count(&a), 2);
         // Finishing the last open subtask does not complete the parent.
         for id in &ids[2..] {
-            set_status(d.task_mut(id).unwrap(), Some(Status::Done), now());
+            set_status(d.task_mut(id).unwrap(), Status::Done, now());
         }
         assert!(d.all_subtasks_done(&a));
-        assert_eq!(d.task(&a).unwrap().status, None);
+        assert_eq!(d.task(&a).unwrap().status, Status::Todo);
         // No subtasks, no "all done".
         let lone = task(&mut d, "lone");
         assert!(!d.all_subtasks_done(&lone));
@@ -371,18 +445,18 @@ mod tests {
         let a = task(&mut d, "A");
         let s1 = d.add_subtask(&a, "s1", now()).unwrap();
         let s2 = d.add_subtask(&a, "s2", now()).unwrap();
-        set_status(d.task_mut(&s2).unwrap(), Some(Status::Cancelled), now());
+        set_status(d.task_mut(&s2).unwrap(), Status::Cancelled, now());
         let mut only = d.clone();
         only.complete_only(&a, now());
-        assert_eq!(only.task(&a).unwrap().status, Some(Status::Done));
-        assert_eq!(only.task(&s1).unwrap().status, None);
+        assert_eq!(only.task(&a).unwrap().status, Status::Done);
+        assert_eq!(only.task(&s1).unwrap().status, Status::Todo);
         assert_eq!(only.open_subtask_count(&a), 1);
         d.complete_with_subtasks(&a, now());
-        assert_eq!(d.task(&a).unwrap().status, Some(Status::Done));
-        assert_eq!(d.task(&s1).unwrap().status, Some(Status::Done));
+        assert_eq!(d.task(&a).unwrap().status, Status::Done);
+        assert_eq!(d.task(&s1).unwrap().status, Status::Done);
         assert!(d.task(&s1).unwrap().completed_at.is_some());
         // A cancelled subtask stays cancelled.
-        assert_eq!(d.task(&s2).unwrap().status, Some(Status::Cancelled));
+        assert_eq!(d.task(&s2).unwrap().status, Status::Cancelled);
     }
 
     #[test]
@@ -404,6 +478,109 @@ mod tests {
         for id in [&orphan, &deep, &selfref] {
             assert!(d.task(id).unwrap().parent_id.is_none());
         }
+    }
+
+    fn order(d: &Data) -> Vec<String> {
+        d.tasks.iter().map(|t| t.title.clone()).collect()
+    }
+    fn tops(d: &Data) -> Vec<Id> {
+        d.tasks.iter().filter(|t| t.parent_id.is_none()).map(|t| t.id.clone()).collect()
+    }
+
+    #[test]
+    fn reorder_moves_a_task_with_its_subtasks() {
+        let mut d = Data::default();
+        let a = task(&mut d, "A");
+        d.add_subtask(&a, "a1", now());
+        d.add_subtask(&a, "a2", now());
+        let b = task(&mut d, "B");
+        let c = task(&mut d, "C");
+        d.add_subtask(&c, "c1", now());
+        let vis = tops(&d);
+        // Down: A goes after C.
+        assert!(d.reorder(&a, &vis, 2));
+        assert_eq!(order(&d), ["B", "C", "c1", "A", "a1", "a2"]);
+        // Up to the start: C goes first.
+        let vis = tops(&d);
+        assert!(d.reorder(&c, &vis, 0));
+        assert_eq!(order(&d), ["C", "c1", "B", "A", "a1", "a2"]);
+        // Same place: nothing changes.
+        let vis = tops(&d);
+        assert!(!d.reorder(&b, &vis, 1));
+        assert!(!d.reorder("nope", &vis, 0));
+        // One step down (past the next block).
+        assert!(d.reorder(&c, &vis, 1));
+        assert_eq!(order(&d), ["B", "C", "c1", "A", "a1", "a2"]);
+        // To the end.
+        let vis = tops(&d);
+        assert!(d.reorder(&b, &vis, 99));
+        assert_eq!(order(&d), ["C", "c1", "A", "a1", "a2", "B"]);
+        // Subtasks keep their parents.
+        assert_eq!(titles(&d, &a), ["a1", "a2"]);
+        assert_eq!(titles(&d, &c), ["c1"]);
+    }
+
+    #[test]
+    fn reorder_with_a_filter_and_other_projects_mixed_in() {
+        let mut d = Data::default();
+        let a = task(&mut d, "A");
+        let x = task(&mut d, "X (other project)");
+        let b = task(&mut d, "B");
+        let h = task(&mut d, "H (hidden)");
+        let c = task(&mut d, "C");
+        // The view shows A, B, C only. Moving A after C lands right behind C; X and H keep their order.
+        let vis = vec![a.clone(), b.clone(), c.clone()];
+        assert!(d.reorder(&a, &vis, 2));
+        assert_eq!(order(&d), ["X (other project)", "B", "H (hidden)", "C", "A"]);
+        // Moving C before B lands right before B.
+        let vis = vec![b.clone(), c.clone(), a.clone()];
+        assert!(d.reorder(&c, &vis, 0));
+        assert_eq!(order(&d), ["X (other project)", "C", "B", "H (hidden)", "A"]);
+        let _ = (x, h);
+    }
+
+    #[test]
+    fn reorder_a_subtask_stays_inside_its_parent() {
+        let mut d = Data::default();
+        let a = task(&mut d, "A");
+        let s: Vec<Id> = ["s1", "s2", "s3"].iter().map(|t| d.add_subtask(&a, t, now()).unwrap()).collect();
+        let b = task(&mut d, "B");
+        d.add_subtask(&b, "b1", now());
+        assert!(d.reorder(&s[0], &s, 2));
+        assert_eq!(order(&d), ["A", "s2", "s3", "s1", "B", "b1"]);
+        assert!(d.reorder(&s[0], &[s[1].clone(), s[2].clone(), s[0].clone()], 0));
+        assert_eq!(order(&d), ["A", "s1", "s2", "s3", "B", "b1"]);
+    }
+
+    #[test]
+    fn counts_include_subtasks() {
+        // 5 tasks and 6 subtasks, one subtask done: "1 of 11".
+        let mut d = Data::default();
+        let mut parents = Vec::new();
+        for i in 0..5 {
+            parents.push(task(&mut d, &format!("t{i}")));
+        }
+        let mut subs = Vec::new();
+        for (i, p) in parents.iter().take(2).enumerate() {
+            for j in 0..3 {
+                subs.push(d.add_subtask(p, &format!("s{i}{j}"), now()).unwrap());
+            }
+        }
+        set_status(d.task_mut(&subs[0]).unwrap(), Status::Done, now());
+        d.task_mut(&subs[1]).unwrap().deadline = NaiveDate::from_ymd_opt(2026, 12, 1);
+        let c = d.count_items(|_| true);
+        assert_eq!((c.done, c.total, c.open), (1, 11, 10));
+        assert_eq!(c.next_deadline, NaiveDate::from_ymd_opt(2026, 12, 1));
+        // Cancelled leave "total"; done and cancelled leave "open".
+        set_status(d.task_mut(&subs[2]).unwrap(), Status::Cancelled, now());
+        let c = d.count_items(|_| true);
+        assert_eq!((c.done, c.total, c.open), (1, 10, 9));
+        // A done subtask's deadline does not count as "next".
+        set_status(d.task_mut(&subs[1]).unwrap(), Status::Done, now());
+        assert_eq!(d.count_items(|_| true).next_deadline, None);
+        // Scope: a different project is left out.
+        d.task_mut(&parents[4]).unwrap().project_id = Some("p".into());
+        assert_eq!(d.count_items(|t| t.project_id.as_deref() == Some("p")).total, 1);
     }
 
     #[test]

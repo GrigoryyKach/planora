@@ -7,7 +7,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Current on-disk schema version of `data.json`.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 pub type Id = String;
 
@@ -54,6 +54,8 @@ impl ProfileFilter {
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
+    /// Parked: not planned yet (schema 4; this replaces "no status").
+    Backlog,
     Todo,
     InProgress,
     Done,
@@ -61,17 +63,31 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 4] = [Status::Todo, Status::InProgress, Status::Done, Status::Cancelled];
+    pub const ALL: [Status; 5] = [Status::Backlog, Status::Todo, Status::InProgress, Status::Done, Status::Cancelled];
 
-    /// Click-to-cycle order: none -> todo -> in progress -> done -> none.
-    pub fn cycle(s: Option<Status>) -> Option<Status> {
+    /// Position in `ALL` (menus, filters).
+    pub fn index(self) -> usize {
+        Status::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    }
+
+    /// Click-to-cycle order: backlog -> todo -> in progress -> done -> todo. Cancelled -> todo.
+    pub fn cycle(s: Status) -> Status {
         match s {
-            None | Some(Status::Cancelled) => Some(Status::Todo),
-            Some(Status::Todo) => Some(Status::InProgress),
-            Some(Status::InProgress) => Some(Status::Done),
-            Some(Status::Done) => None,
+            Status::Backlog | Status::Cancelled | Status::Done => Status::Todo,
+            Status::Todo => Status::InProgress,
+            Status::InProgress => Status::Done,
         }
     }
+}
+
+/// `null` (or a missing value, via `default`) is read leniently; only schema-3 files can contain it and the
+/// migration has already turned it into `backlog` there.
+fn status_or_backlog<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Status, D::Error> {
+    Ok(Option::<Status>::deserialize(d)?.unwrap_or(Status::Backlog))
+}
+
+fn default_status() -> Status {
+    Status::Todo
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -171,8 +187,8 @@ pub struct Task {
     pub description: String,
     #[serde(default)]
     pub links: Vec<Link>,
-    #[serde(default)]
-    pub status: Option<Status>,
+    #[serde(default = "default_status", deserialize_with = "status_or_backlog")]
+    pub status: Status,
     #[serde(default)]
     pub priority: Option<Priority>,
     #[serde(default)]
@@ -211,7 +227,7 @@ impl Task {
             title: title.trim().to_string(),
             description: String::new(),
             links: Vec::new(),
-            status: None,
+            status: Status::Todo,
             priority: None,
             deadline: None,
             deadline_time: None,
@@ -228,12 +244,12 @@ impl Task {
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.status == Some(Status::Cancelled)
+        self.status == Status::Cancelled
     }
 
     /// Done or cancelled (a non-recurring task counts as closed).
     pub fn is_closed(&self) -> bool {
-        matches!(self.status, Some(Status::Done | Status::Cancelled))
+        matches!(self.status, Status::Done | Status::Cancelled)
     }
 
     /// Anchor of the recurrence: the scheduled day, else the deadline.

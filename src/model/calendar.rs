@@ -175,20 +175,20 @@ pub fn toggle_done(task: &mut Task, occ: Option<NaiveDate>, now: NaiveDateTime) 
         } else {
             task.done_dates.push(o);
         }
-    } else if task.status == Some(Status::Done) {
-        task.status = None;
+    } else if task.status == Status::Done {
+        task.status = Status::Todo;
         task.completed_at = None;
     } else {
-        task.status = Some(Status::Done);
+        task.status = Status::Done;
         task.completed_at = Some(now);
     }
     task.updated = now;
 }
 
 /// Sets the status keeping `completed_at` consistent.
-pub fn set_status(task: &mut Task, status: Option<Status>, now: NaiveDateTime) {
+pub fn set_status(task: &mut Task, status: Status, now: NaiveDateTime) {
     task.status = status;
-    task.completed_at = if status == Some(Status::Done) { Some(now) } else { None };
+    task.completed_at = if status == Status::Done { Some(now) } else { None };
     task.updated = now;
 }
 
@@ -291,7 +291,7 @@ mod tests {
         a.scheduled = Some(d(2026, 11, 20));
         let mut b = task(Profile::Work, "b");
         b.scheduled = Some(d(2026, 11, 20));
-        b.status = Some(Status::Done);
+        b.status = Status::Done;
         let all = [a, b];
         let q = |f, hide| items_in_range(&all, d(2026, 11, 1), d(2026, 11, 30), f, hide, at(17));
         assert_eq!(q(ProfileFilter::All, false)[&d(2026, 11, 20)].len(), 2);
@@ -330,7 +330,7 @@ mod tests {
         // toggling one occurrence does not close the series
         let mut t2 = t.clone();
         toggle_done(&mut t2, Some(d(2026, 11, 16)), now());
-        assert!(t2.status.is_none());
+        assert_eq!(t2.status, Status::Todo);
         assert!(t2.done_dates.contains(&d(2026, 11, 16)));
         assert_eq!(current_occurrence(&t2, d(2026, 11, 16)), Some(d(2026, 11, 23)));
     }
@@ -362,7 +362,7 @@ mod tests {
         assert!(!is_overdue(&a, now));
         // Closed tasks are never overdue.
         a.deadline = Some(d(2026, 11, 16));
-        a.status = Some(Status::Done);
+        a.status = Status::Done;
         assert!(!is_overdue(&a, now));
 
         // A past plan date is not overdue, in the pure check, in the lists of items and in overdue_items.

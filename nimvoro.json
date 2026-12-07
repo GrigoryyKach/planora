@@ -19,7 +19,7 @@
     },
     {
       "title": "Projects and lists",
-      "text": "Progress cards, filters by status, priority and deadline, sorting, and quick actions on every row: cycle the status, set dates, move or duplicate."
+      "text": "Progress cards, filters by status, priority and deadline, sorting, and a Backlog status, drag-to-reorder handles, progress that counts subtasks, and quick actions on every row: cycle the status, set dates, move or duplicate."
     },
     {
       "title": "Subtasks",
@@ -91,7 +91,7 @@
         },
         {
           "title": "Проекты и списки",
-          "text": "Карточки с прогрессом, фильтры по статусу, приоритету и дедлайну, сортировка и быстрые действия в каждой строке: смена статуса, даты, перенос, дубликат."
+          "text": "Карточки с прогрессом, фильтры по статусу, приоритету и дедлайну, сортировка статус «Бэклог», перетаскивание строк за ручку, прогресс с учётом подзадач и быстрые действия в каждой строке: смена статуса, даты, перенос, дубликат."
         },
         {
           "title": "Подзадачи",
@@ -140,7 +140,7 @@
         },
         {
           "title": "Проєкти та списки",
-          "text": "Картки з прогресом, фільтри за статусом, пріоритетом і дедлайном, сортування та швидкі дії в кожному рядку: зміна статусу, дати, перенесення, дублікат."
+          "text": "Картки з прогресом, фільтри за статусом, пріоритетом і дедлайном, сортування статус «Беклог», перетягування рядків за ручку, прогрес з урахуванням підзадач та швидкі дії в кожному рядку: зміна статусу, дати, перенесення, дублікат."
         },
         {
           "title": "Підзавдання",

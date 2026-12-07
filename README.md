@@ -10,7 +10,7 @@ A calm, local planner for tasks, projects and your calendar, for Windows and Lin
 - **Month calendar.** Square day cells with chips for planned tasks and deadlines. Only a deadline in the past makes a task overdue (red); a past plan date is just shown muted. Done and cancelled tasks are struck through (done has a green check, cancelled a red cross), today is highlighted. Click a day for its list, click a chip to edit, drag a chip to another day to reschedule it.
 - **Today view.** Today's items, overdue items and what is coming in the next week.
 - **Tasks.** Only the title is required. Optional: description, links (with Open and Copy), status, priority, a deadline and a planned day, each with an optional exact time, a checklist (`2/5` progress), subtasks, repeat and a reminder.
-- **Projects.** Progress card, colour, archive. Lists have filters (status, priority and deadline as multi-select dropdowns, plus a search box), sorting (manual, deadline, priority, newest) and quick actions on every row: click the status to cycle it, right-click to set status, priority, deadline or plan, to move, duplicate, add a subtask or delete. Deleting always asks first and moves the task to the Trash.
+- **Projects.** Progress card (done and total count tasks and subtasks together), colour, archive. Lists have filters (status, priority and deadline as multi-select dropdowns, plus a search box), sorting (manual, deadline, priority, newest) and quick actions on every row: click the status to cycle it (Backlog, To do, In progress, Done, then back to To do; new tasks start as To do, Backlog is set from the menu or the editor), drag a row by its six-dot handle to reorder it (a task moves together with its subtasks; with a sort other than Manual the handle is dimmed), right-click to set status, priority, deadline or plan, to move, duplicate, add a subtask or delete. Deleting always asks first and moves the task to the Trash.
 - **Subtasks.** Any task can have subtasks, one level deep. A subtask is a full task: status, priority, plan and deadline with optional times, reminders, notes, links and a checklist. In a list a parent shows a chevron (collapsed by default, the choice is saved) and a progress pill such as `2/5`; open, it shows its subtasks indented under it. The task editor has a Subtasks section: add with Enter (the field keeps focus for the next one), drag to reorder, open a subtask in the same editor, with a breadcrumb back to its parent. "Make subtask of…" and "Convert to task" are in the row menu. A subtask takes its parent's profile and project and moves with it. Finishing the last subtask does not complete the parent (the editor only suggests it); completing a parent with open subtasks asks whether to complete them too. Subtasks with their own date appear in Today and the calendar next to the parent's title ("Write script · Make video"), remind like any task, and are found by search. Subtasks do not repeat.
 - **Delete confirmation and Trash.** Deleting a task or subtask (the trash icon, the row menu, `Delete`) asks first: the modal names the task, says how many subtasks go with it and for how many days it can be restored. Cancel is the default (`Enter`, `Esc`, a click outside); Delete is the red button. Deleted tasks move to the **Trash** in the sidebar, with their subtasks as one group, and stay for 7, 14 or 30 days (Settings, Data). The Trash lists them newest first with where they came from, when they were deleted and how long is left. Restore puts a task back in the same place with everything it had; if its project is gone it goes to the Inbox. A subtask whose parent is gone or still in the Trash comes back as a regular task. Delete permanently and Empty trash ask first. Trashed tasks are invisible everywhere else: lists, Today, the calendar, search, counts, PDF export and reminders. Deleting a project asks what to do with its tasks; "delete" moves them to the Trash.
 - **Repeats.** Daily, weekdays, weekly, monthly (the 31st becomes the last day of shorter months) or every N days, with an optional end date. Completing one occurrence does not complete the series.
@@ -38,7 +38,7 @@ A calm, local planner for tasks, projects and your calendar, for Windows and Lin
 
 ## Navigation
 
-The sidebar is the main navigation: Today, Calendar, each profile's Inbox and projects, and the Trash and Settings at the bottom (the Trash shows how many items wait in it). Counts show open tasks, with overdue tasks in red. Drag a project to reorder it within its profile. The collapse button turns the sidebar into an icon rail; Planora remembers the choice.
+The sidebar is the main navigation: Today, Calendar, each profile's Inbox and projects, and the Trash and Settings at the bottom (the Trash shows how many items wait in it). Counts show open tasks and subtasks, with overdue tasks in red. Drag a project to reorder it within its profile. The collapse button turns the sidebar into an icon rail; Planora remembers the choice.
 
 ## Data and backups
 
@@ -46,7 +46,7 @@ Everything is stored in `%APPDATA%\Planora\` on Windows and `~/.config/Planora/`
 
 | File | Content |
 |---|---|
-| `data.json` | Projects, tasks, subtasks and the Trash (versioned schema, migrated on load) |
+| `data.json` | Projects, tasks, subtasks and the Trash (versioned schema, migrated on load; an exact copy of an older file is kept in `backups/` first) |
 | `config.json` | Settings, window position, last view and filter |
 | `state.json` | The last moment reminders were checked |
 | `backups\data-YYYY-MM-DD.json` | One automatic backup per day, the last 14 are kept |
@@ -124,3 +124,5 @@ If you find this app useful, you can support its development: <https://donatello
 ## Updates
 
 Without the launcher, the **Update** button updates the app by itself: it downloads the release archive from GitHub, checks its SHA-256 against the digest GitHub publishes for the asset, swaps the files (the old ones become `*.old`, are removed on the next start, and any failure rolls back) and restarts. If the app folder is not writable, the release page opens instead. Settings and the launcher language marker are never replaced.
+
+Interface icons are from [Lucide](https://lucide.dev) (ISC licence, `assets/fonts/LICENSE-lucide.txt`): `assets/fonts/lucide-subset.ttf` is the official `lucide-static` 1.88.0 font cut down to the glyphs in use.

@@ -111,6 +111,8 @@ pub struct App {
     pub day_panel: Option<NaiveDate>,
     pub editor: Option<editor::Editor>,
     pub selected: Option<String>,
+    /// A task row dragged by its handle in the list.
+    pub list_drag: Option<list_view::ListDrag>,
     pub dialog: Option<Dialog>,
     pub picker: Option<Picker>,
     pub toast: Option<Toast>,
@@ -139,6 +141,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, mut cfg: Config, dir: PathBuf, start_hidden: bool) -> Self {
         theme::set_accent(ACCENT);
         theme::install(&cc.egui_ctx, cfg.theme);
+        crate::icons::install(&cc.egui_ctx);
         // One rule for vertical alignment: every row is at least as tall as the tallest control (the segmented
         // control and icon buttons are 34 px), so labels, buttons, chips and icons that share a row are centred
         // on the same line instead of hugging the top.
@@ -224,6 +227,7 @@ impl App {
             day_panel: None,
             editor: None,
             selected: None,
+            list_drag: None,
             dialog,
             picker: None,
             toast: None,
@@ -399,7 +403,7 @@ impl App {
             copy.created = now;
             copy.updated = now;
             copy.completed_at = None;
-            copy.status = None;
+            copy.status = Status::Todo;
             copy.done_dates.clear();
             for c in &mut copy.checklist {
                 c.done = false;
@@ -420,8 +424,8 @@ impl App {
         self.touch_data(ctx);
     }
 
-    /// Swaps a task with its neighbour in the manual order (neighbours are siblings: top-level with top-level,
-    /// subtask with subtask of the same parent).
+    /// Moves a task one place in the manual order, past its neighbour (siblings: top-level with top-level, subtask
+    /// with subtask of the same parent). A parent keeps its subtasks.
     pub fn move_task(&mut self, ctx: &egui::Context, id: &str, neighbour: &str) {
         let (Some(a), Some(b)) = (
             self.data.tasks.iter().position(|t| t.id == id),
@@ -429,8 +433,10 @@ impl App {
         ) else {
             return;
         };
-        self.data.tasks.swap(a, b);
-        self.touch_data(ctx);
+        let (visible, to) = if b > a { ([id.to_string(), neighbour.to_string()], 1) } else { ([neighbour.to_string(), id.to_string()], 0) };
+        if self.data.reorder(id, &visible, to) {
+            self.touch_data(ctx);
+        }
     }
 
     /// Moves a task to another profile/project. Its subtasks go with it; a subtask cannot be moved on its own.
@@ -442,7 +448,7 @@ impl App {
 
     /// Would marking this task done leave open subtasks behind? Then the user is asked first.
     fn ask_complete(&mut self, id: &str) -> bool {
-        let needs = self.data.task(id).is_some_and(|t| t.recurrence.is_none() && t.status != Some(Status::Done)) && self.data.open_subtask_count(id) > 0;
+        let needs = self.data.task(id).is_some_and(|t| t.recurrence.is_none() && t.status != Status::Done) && self.data.open_subtask_count(id) > 0;
         if needs {
             self.dialog = Some(Dialog::ConfirmComplete { id: id.to_string() });
         }
@@ -450,8 +456,8 @@ impl App {
     }
 
     /// Sets the status; marking a parent done while subtasks are open opens the question instead.
-    pub fn set_status(&mut self, ctx: &egui::Context, id: &str, status: Option<Status>) {
-        if status == Some(Status::Done) && self.ask_complete(id) {
+    pub fn set_status(&mut self, ctx: &egui::Context, id: &str, status: Status) {
+        if status == Status::Done && self.ask_complete(id) {
             return;
         }
         let now = self.now;
@@ -473,7 +479,7 @@ impl App {
         let today = self.today;
         let now = self.now;
         let Some(t) = self.data.task(id) else { return };
-        if t.recurrence.is_none() && Status::cycle(t.status) == Some(Status::Done) && self.ask_complete(id) {
+        if t.recurrence.is_none() && Status::cycle(t.status) == Status::Done && self.ask_complete(id) {
             return;
         }
         let Some(t) = self.data.task_mut(id) else { return };
@@ -591,14 +597,9 @@ impl App {
             .count()
     }
 
-    /// Open (not closed) tasks of a project, or of the inbox. Subtasks are not counted on their own: a parent
-    /// stands for its whole group, so counting both would count the same work twice.
+    /// Open (not done, not cancelled) tasks and subtasks of a project, or of the inbox.
     pub fn open_count(&self, profile: Profile, project: Option<&str>) -> usize {
-        self.data
-            .tasks
-            .iter()
-            .filter(|t| t.parent_id.is_none() && t.profile == profile && t.project_id.as_deref() == project && !t.is_closed())
-            .count()
+        self.data.count_items(|t| t.profile == profile && t.project_id.as_deref() == project).open
     }
 
     fn handle_commands(&mut self, ctx: &egui::Context) {

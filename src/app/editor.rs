@@ -85,15 +85,12 @@ impl Editor {
 struct SubRow {
     id: String,
     title: String,
-    status: Option<Status>,
+    status: Status,
     closed: bool,
     date: Option<String>,
 }
 
-/// Where a dragged subtask lands: the number of other rows whose centre is above the pointer.
-pub fn drop_index(centres: &[f32], dragged: usize, pointer_y: f32) -> usize {
-    centres.iter().enumerate().filter(|(i, y)| *i != dragged && **y < pointer_y).count()
-}
+pub use super::widgets::drop_index;
 
 /// Commits the typed text as a new link. Returns `false` (and changes nothing) for empty input.
 pub fn commit_link(list: &mut Vec<Link>, input: &mut String) -> bool {
@@ -266,12 +263,12 @@ impl App {
             ui.add_space(20.0);
             theme::section(ui, t.status_label, p);
             ui.add_space(4.0);
-            let labels: Vec<&str> = Status::ALL.iter().map(|s| status_name(t, Some(*s))).collect();
-            let sel = task.status.and_then(|s| Status::ALL.iter().position(|x| *x == s));
-            if let Some(n) = widgets::pills(ui, "ed-status", &labels, &[], sel, true, p) {
-                let new = n.map(|i| Status::ALL[i]);
+            let labels: Vec<&str> = Status::ALL.iter().map(|s| status_name(t, *s)).collect();
+            let sel = Some(task.status.index());
+            if let Some(Some(n)) = widgets::pills(ui, "ed-status", &labels, &[], sel, false, p) {
+                let new = Status::ALL[n];
                 // Done on a parent with open subtasks asks first; the status stays as it was meanwhile.
-                if new == Some(Status::Done) && task.status != Some(Status::Done) && task.recurrence.is_none() && sub_total > sub_done {
+                if new == Status::Done && task.status != Status::Done && task.recurrence.is_none() && sub_total > sub_done {
                     ask_complete = true;
                 } else {
                     crate::model::calendar::set_status(&mut task, new, self.now);
@@ -322,11 +319,7 @@ impl App {
                     // Grip: drag to reorder.
                     let grip = egui::Rect::from_center_size(egui::pos2(rect.left() + 11.0, cy), vec2(16.0, 28.0));
                     let gresp = ui.interact(grip, ui.scope_id().with(("sub-grip", &sr.id)), Sense::drag());
-                    for dx in [-2.0, 2.0] {
-                        for dy in [-4.0, 0.0, 4.0] {
-                            ui.painter().circle_filled(grip.center() + vec2(dx, dy), 1.1, if gresp.hovered() || dragging_this { p.text2 } else { p.muted });
-                        }
-                    }
+                    widgets::grip(ui.painter(), grip.center(), gresp.hovered() || dragging_this, true, p);
                     if gresp.drag_started() {
                         ed.sub_drag = Some(sr.id.clone());
                     }
@@ -337,7 +330,7 @@ impl App {
                     if sresp.hovered() {
                         ui.painter().circle_filled(st.center(), 12.0, p.raised_hi);
                     }
-                    widgets::status_mark(ui.painter(), st.center(), sr.status, sr.closed && sr.status != Some(Status::Cancelled), p);
+                    widgets::status_mark(ui.painter(), st.center(), sr.status, sr.closed && sr.status != Status::Cancelled, p);
                     if sresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(t.click_status).clicked() {
                         sub_cycle = Some(sr.id.clone());
                     } else if resp.clicked() {
@@ -597,7 +590,7 @@ impl App {
             self.ask_delete(&sid);
         }
         if mark_done {
-            self.set_status(&ctx, &id, Some(Status::Done));
+            self.set_status(&ctx, &id, Status::Done);
         }
         if ask_complete {
             self.dialog = Some(Dialog::ConfirmComplete { id: id.clone() });

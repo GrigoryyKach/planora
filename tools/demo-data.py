@@ -37,7 +37,7 @@ tasks = []
 
 def make(profile, title, project_id=None, **kw):
     t = {"id": uid(), "profile": profile, "parent_id": None, "project_id": project_id, "title": title, "description": "", "links": [],
-         "status": None, "priority": None, "deadline": None, "deadline_time": None, "scheduled": None, "time": None, "remind": "default",
+         "status": "todo", "priority": None, "deadline": None, "deadline_time": None, "scheduled": None, "time": None, "remind": "default",
          "recurrence": None, "done_dates": [], "checklist": [], "created": now, "updated": now, "completed_at": None}
     t.update(kw)
     return t
@@ -73,7 +73,7 @@ task("personal", "Spanish lesson", spanish, scheduled=day(0), time="18:30:00", r
      recurrence={"kind": "weekly", "interval": 1, "until": None}, done_dates=[day(-7)])
 task("personal", "Review 50 new words", spanish, status="todo", scheduled=day(1))
 task("personal", "Call mom", None, scheduled=day(0), time="20:00:00", remind={"min": 5}, description="Ask about the weekend.")
-task("personal", "Renew gym membership", None, deadline=day(6), priority="low")
+task("personal", "Renew gym membership", None, deadline=day(6), priority="low", status="backlog")
 task("personal", "Dentist appointment", None, scheduled=day(4), time="09:30:00", remind={"min": 30}, priority="high")
 task("personal", "Plan weekend trip", None, scheduled=day(11), status="todo")
 task("personal", "Water the plants", None, scheduled=day(-1), recurrence={"kind": "days", "interval": 3, "until": None})
@@ -87,8 +87,8 @@ sub(copy, "Write the features section", status="in_progress", priority="high", s
 sub(copy, "Review with the team", status="todo", deadline=day(1), deadline_time="12:00:00")
 sub(copy, "Add customer quotes", status="todo", priority="low", checklist=chk(("Ask Anna", True), ("Ask the beta group", False)))
 task("work", "Set up analytics", web, status="todo", priority="medium", deadline=day(7), scheduled=day(3))
-task("work", "Cross-browser testing", web, priority="high", deadline=day(12))
-task("work", "Launch announcement", web, deadline=day(18), priority="urgent", scheduled=day(18))
+task("work", "Cross-browser testing", web, priority="high", deadline=day(12), status="backlog")
+task("work", "Launch announcement", web, deadline=day(18), priority="urgent", scheduled=day(18), status="backlog")
 roadmap = task("work", "Draft Q4 roadmap", plan, status="in_progress", priority="high", deadline=day(4),
      checklist=chk(("Collect team input", True), ("Prioritise", True), ("Estimate", False), ("Send for review", False)))
 sub(roadmap, "Collect team input", status="done")
@@ -101,7 +101,7 @@ task("work", "Send weekly report", None, scheduled=day(3), time="16:30:00", prio
      recurrence={"kind": "weekly", "interval": 1, "until": None})
 task("work", "Invoice the client", None, deadline=day(0), priority="high", status="todo")
 task("work", "Update the wiki", None, scheduled=day(5), status="cancelled")
-task("work", "Quarterly review", None, scheduled=day(14), time="15:00:00")
+task("work", "Quarterly review", None, scheduled=day(14), time="15:00:00", status="backlog")
 
 for t in tasks:
     if t["status"] == "done":
@@ -127,5 +127,5 @@ trashed(4, venue, [make("work", "Compare three venues", plan, parent_id=venue["i
 trashed(6, make("personal", "Check reviews", reno, parent_id="gone", status="todo"), project_name="Home renovation", parent_title="Book the electrician")
 
 with open(os.path.join(folder, "data.json"), "w", encoding="utf-8") as f:
-    json.dump({"version": 3, "projects": projects, "tasks": tasks, "trash": trash}, f, indent=2)
+    json.dump({"version": 4, "projects": projects, "tasks": tasks, "trash": trash}, f, indent=2)
 print("wrote", os.path.join(folder, "data.json"))

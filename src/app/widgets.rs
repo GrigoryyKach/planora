@@ -3,7 +3,7 @@
 use crate::model::{Priority, Status};
 use crate::theme::{self, Btn, Pal};
 use eframe::egui::{
-    self, epaint::PathStroke, Align2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Response, Sense, Shape,
+    self, Align2, Color32, CursorIcon, Margin, Painter, Pos2, Rect, Response, Sense,
     Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
@@ -40,126 +40,25 @@ pub fn hover_fill(ui: &Ui, id: egui::Id, hovered: bool, p: &Pal) -> Color32 {
     theme::alpha(selected_fill(p), (theme::fade(ui, id.with("hover"), hovered) * 255.0) as u8)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Icon {
-    Gear,
-    Plus,
-    Search,
-    Left,
-    Right,
-    Close,
-    Flag,
-    Link,
-    Trash,
-    Check,
-    Calendar,
-    Today,
-    Inbox,
-    Repeat,
-    Clock,
+pub use crate::icons::Icon;
+
+/// Draws a Lucide icon centred at `c` within a `size`×`size` box.
+pub fn icon(p: &Painter, ic: Icon, c: Pos2, size: f32, col: Color32) {
+    crate::icons::draw(p, ic, c, size, col);
 }
 
-/// Draws a line icon centred at `c` within a `size`×`size` box.
-pub fn icon(p: &Painter, ic: Icon, c: Pos2, size: f32, col: Color32) {
-    let s = size / 2.0;
-    let st = Stroke::new(1.5, col);
-    let line = |a: Pos2, b: Pos2| p.line_segment([a, b], st);
-    match ic {
-        Icon::Gear => {
-            p.circle_stroke(c, s * 0.5, st);
-            for i in 0..8 {
-                let a = i as f32 * std::f32::consts::TAU / 8.0;
-                let d = vec2(a.cos(), a.sin());
-                line(c + d * (s * 0.68), c + d * (s * 0.98));
-            }
-            p.circle_stroke(c, s * 0.78, Stroke::new(st.width, col));
-        }
-        Icon::Plus => {
-            line(c - vec2(s * 0.7, 0.0), c + vec2(s * 0.7, 0.0));
-            line(c - vec2(0.0, s * 0.7), c + vec2(0.0, s * 0.7));
-        }
-        Icon::Search => {
-            let o = c - vec2(s * 0.15, s * 0.15);
-            p.circle_stroke(o, s * 0.55, st);
-            line(o + vec2(s * 0.4, s * 0.4), c + vec2(s * 0.8, s * 0.8));
-        }
-        Icon::Left => {
-            line(c + vec2(s * 0.25, -s * 0.6), c + vec2(-s * 0.3, 0.0));
-            line(c + vec2(-s * 0.3, 0.0), c + vec2(s * 0.25, s * 0.6));
-        }
-        Icon::Right => {
-            line(c + vec2(-s * 0.25, -s * 0.6), c + vec2(s * 0.3, 0.0));
-            line(c + vec2(s * 0.3, 0.0), c + vec2(-s * 0.25, s * 0.6));
-        }
-        Icon::Close => {
-            line(c + vec2(-s * 0.5, -s * 0.5), c + vec2(s * 0.5, s * 0.5));
-            line(c + vec2(-s * 0.5, s * 0.5), c + vec2(s * 0.5, -s * 0.5));
-        }
-        Icon::Flag => {
-            line(c + vec2(-s * 0.55, -s * 0.8), c + vec2(-s * 0.55, s * 0.8));
-            p.add(Shape::convex_polygon(
-                vec![c + vec2(-s * 0.55, -s * 0.75), c + vec2(s * 0.7, -s * 0.35), c + vec2(-s * 0.55, s * 0.1)],
-                col,
-                Stroke::NONE,
-            ));
-        }
-        Icon::Link => {
-            let r1 = Rect::from_center_size(c + vec2(-s * 0.3, s * 0.0), vec2(s * 1.1, s * 0.6));
-            let r2 = Rect::from_center_size(c + vec2(s * 0.3, s * 0.0), vec2(s * 1.1, s * 0.6));
-            p.rect_stroke(r1, s * 0.3, st, StrokeKind::Inside);
-            p.rect_stroke(r2, s * 0.3, st, StrokeKind::Inside);
-        }
-        Icon::Trash => {
-            line(c + vec2(-s * 0.7, -s * 0.5), c + vec2(s * 0.7, -s * 0.5));
-            line(c + vec2(-s * 0.2, -s * 0.5), c + vec2(-s * 0.2, -s * 0.8));
-            line(c + vec2(s * 0.2, -s * 0.5), c + vec2(s * 0.2, -s * 0.8));
-            line(c + vec2(-s * 0.2, -s * 0.8), c + vec2(s * 0.2, -s * 0.8));
-            p.rect_stroke(Rect::from_min_max(c + vec2(-s * 0.5, -s * 0.5), c + vec2(s * 0.5, s * 0.85)), 2.0, st, StrokeKind::Inside);
-        }
-        Icon::Check => {
-            line(c + vec2(-s * 0.55, 0.0), c + vec2(-s * 0.15, s * 0.45));
-            line(c + vec2(-s * 0.15, s * 0.45), c + vec2(s * 0.6, -s * 0.45));
-        }
-        Icon::Calendar => {
-            let r = Rect::from_center_size(c + vec2(0.0, s * 0.1), vec2(s * 1.6, s * 1.45));
-            p.rect_stroke(r, 3.0, st, StrokeKind::Inside);
-            line(pos2(r.left(), r.top() + s * 0.45), pos2(r.right(), r.top() + s * 0.45));
-            line(pos2(r.left() + s * 0.45, r.top() - s * 0.2), pos2(r.left() + s * 0.45, r.top() + s * 0.2));
-            line(pos2(r.right() - s * 0.45, r.top() - s * 0.2), pos2(r.right() - s * 0.45, r.top() + s * 0.2));
-        }
-        Icon::Today => {
-            let r = Rect::from_center_size(c + vec2(0.0, s * 0.1), vec2(s * 1.6, s * 1.45));
-            p.rect_stroke(r, 3.0, st, StrokeKind::Inside);
-            line(pos2(r.left(), r.top() + s * 0.45), pos2(r.right(), r.top() + s * 0.45));
-            p.circle_filled(r.center() + vec2(0.0, s * 0.25), s * 0.2, col);
-        }
-        Icon::Inbox => {
-            let r = Rect::from_center_size(c, vec2(s * 1.6, s * 1.3));
-            p.rect_stroke(r, 3.0, st, StrokeKind::Inside);
-            line(pos2(r.left(), c.y + s * 0.1), pos2(r.left() + s * 0.5, c.y + s * 0.1));
-            line(pos2(r.left() + s * 0.5, c.y + s * 0.1), pos2(r.left() + s * 0.6, c.y + s * 0.35));
-            line(pos2(r.left() + s * 0.6, c.y + s * 0.35), pos2(r.right() - s * 0.6, c.y + s * 0.35));
-            line(pos2(r.right() - s * 0.6, c.y + s * 0.35), pos2(r.right() - s * 0.5, c.y + s * 0.1));
-            line(pos2(r.right() - s * 0.5, c.y + s * 0.1), pos2(r.right(), c.y + s * 0.1));
-        }
-        Icon::Repeat => {
-            let n = 14;
-            let pts: Vec<Pos2> = (0..=n)
-                .map(|i| {
-                    let a = -0.6 + i as f32 / n as f32 * 4.9;
-                    c + vec2(a.cos(), a.sin()) * s * 0.7
-                })
-                .collect();
-            p.add(Shape::line(pts.clone(), PathStroke::new(st.width, col)));
-            let e = *pts.last().unwrap();
-            p.add(Shape::convex_polygon(vec![e + vec2(-s * 0.3, -s * 0.35), e + vec2(s * 0.35, -s * 0.2), e + vec2(0.0, s * 0.35)], col, Stroke::NONE));
-        }
-        Icon::Clock => {
-            p.circle_stroke(c, s * 0.8, st);
-            line(c, c + vec2(0.0, -s * 0.5));
-            line(c, c + vec2(s * 0.35, s * 0.2));
-        }
-    }
+/// Size and hit area of the drag handle (Lucide `grip-vertical`) shared by the task list and the subtask list.
+pub const GRIP_W: f32 = 16.0;
+
+/// Drag handle drawn centred at `c`: `active` while hovered or dragged, `enabled` false when it cannot be used.
+pub fn grip(p: &Painter, c: Pos2, active: bool, enabled: bool, pal: &Pal) {
+    let col = if !enabled { theme::mix(pal.muted, pal.card, 0.5) } else if active { pal.text2 } else { pal.muted };
+    icon(p, Icon::Grip, c, 16.0, col);
+}
+
+/// Where a dragged row lands: the number of the other rows whose centre is above the pointer.
+pub fn drop_index(centres: &[f32], dragged: usize, pointer_y: f32) -> usize {
+    centres.iter().enumerate().filter(|(i, y)| *i != dragged && **y < pointer_y).count()
 }
 
 /// Square icon button; a raised fill fades in on hover.
@@ -171,37 +70,23 @@ pub fn icon_button(ui: &mut Ui, ic: Icon, size: f32, p: &Pal) -> Response {
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 
-/// Status mark: a ring (todo), a half ring in the accent (in progress), a green check (done), a red crossed
-/// ring (cancelled). Cancelled keeps its own mark even though the task counts as closed.
-pub fn status_mark(painter: &Painter, c: Pos2, status: Option<Status>, done: bool, p: &Pal) {
-    let status = if done && status != Some(Status::Cancelled) { Some(Status::Done) } else { status };
-    match status {
-        None | Some(Status::Todo) => {
-            let col = if status.is_some() { p.muted } else { theme::mix(p.muted, p.card, 0.5) };
-            painter.circle_stroke(c, 8.0, Stroke::new(1.5, col));
-        }
-        Some(Status::InProgress) => {
-            painter.circle_stroke(c, 8.0, Stroke::new(1.5, p.accent));
-            let pts: Vec<Pos2> = (0..=10)
-                .map(|i| {
-                    let a = std::f32::consts::FRAC_PI_2 + i as f32 / 10.0 * std::f32::consts::PI;
-                    c + vec2(a.cos(), -a.sin()) * 4.2
-                })
-                .collect();
-            let mut poly = pts;
-            poly.push(c + vec2(0.0, -4.2));
-            painter.add(Shape::convex_polygon(poly, p.accent, Stroke::NONE));
-        }
-        Some(Status::Done) => {
-            painter.circle_filled(c, 8.5, p.positive);
-            icon(painter, Icon::Check, c, 14.0, on_color(p.positive));
-        }
-        Some(Status::Cancelled) => {
-            painter.circle_stroke(c, 8.0, Stroke::new(1.5, p.negative));
-            icon(painter, Icon::Close, c, 11.0, p.negative);
-        }
-    }
+/// Status mark, one Lucide series at one size: a dashed circle (backlog), a circle (to do), a circle with a dot in
+/// the accent (in progress), a green circle with a check (done), a red circle with a cross (cancelled).
+/// Cancelled keeps its own mark even though the task counts as closed.
+pub fn status_mark(painter: &Painter, c: Pos2, status: Status, done: bool, p: &Pal) {
+    let status = if done && status != Status::Cancelled { Status::Done } else { status };
+    let (ic, col) = match status {
+        Status::Backlog => (Icon::Backlog, p.muted),
+        Status::Todo => (Icon::Todo, p.muted),
+        Status::InProgress => (Icon::InProgress, p.accent),
+        Status::Done => (Icon::Done, p.positive),
+        Status::Cancelled => (Icon::Cancelled, p.negative),
+    };
+    icon(painter, ic, c, STATUS_ICON, col);
 }
+
+/// Font size of the status marks: the circle is 16 px across with a 1.7 px line.
+pub const STATUS_ICON: f32 = 19.2;
 
 /// Height shared by every control that sits in a row (segmented control, buttons, inputs).
 pub const ROW_BTN_H: f32 = 34.0;
@@ -325,7 +210,7 @@ pub fn btn_enabled(ui: &mut Ui, label: &str, kind: Btn, enabled: bool, p: &Pal) 
 
 /// Paints the dropdown chevron, vertically centred on the text row.
 fn chevron(ui: &Ui, rect: Rect, color: Color32) {
-    theme::icon_chevron(ui.painter(), rect.center() + vec2(0.0, CHEVRON_NUDGE), color, true);
+    icon(ui.painter(), Icon::Down, rect.center() + vec2(0.0, CHEVRON_NUDGE), 16.0, color);
 }
 
 /// Pixels to move the chevron so it looks level with the text.

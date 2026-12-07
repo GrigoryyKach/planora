@@ -93,7 +93,7 @@ strings! {
         col_scheduled: "Planned", "План", "План";
         click_status: "Click to change the status", "Нажмите, чтобы сменить статус", "Натисніть, щоб змінити статус";
         status_label: "Status", "Статус", "Статус";
-        status_none: "No status", "Без статуса", "Без статусу";
+        status_backlog: "Backlog", "Бэклог", "Беклог";
         status_todo: "To do", "К выполнению", "До виконання";
         status_progress: "In progress", "В работе", "У роботі";
         status_done: "Done", "Готово", "Готово";
@@ -270,6 +270,7 @@ strings! {
         sub_location_hint: "Project and profile come from the parent task", "Проект и профиль берутся из родительской задачи", "Проєкт і профіль беруться з батьківського завдання";
         show_subtasks: "Show subtasks", "Показать подзадачи", "Показати підзавдання";
         hide_subtasks: "Hide subtasks", "Скрыть подзадачи", "Сховати підзавдання";
+        drag_needs_manual: "Choose the Manual sort to reorder tasks", "Чтобы менять порядок, выберите сортировку «Вручную»", "Щоб змінювати порядок, виберіть сортування «Вручну»";
         drag_to_reorder: "Drag to reorder", "Перетащите, чтобы изменить порядок", "Перетягніть, щоб змінити порядок";
 
         // Tray and notifications

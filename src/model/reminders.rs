@@ -156,7 +156,7 @@ mod tests {
         let mut off = timed("off", day(2026, 11, 18), 10, 0);
         off.remind = Remind::Off;
         let mut done = timed("done", day(2026, 11, 18), 11, 0);
-        done.status = Some(Status::Done);
+        done.status = Status::Done;
         let mut untimed = timed("untimed", day(2026, 11, 18), 11, 0);
         untimed.time = None;
         assert!(next_reminder(&[off, done, untimed], 10, dt(2026, 11, 17, 0, 0)).is_none());
@@ -219,7 +219,7 @@ mod tests {
         let all = reminders_between(&[t.clone()], 10, dt(2026, 11, 17, 0, 0), dt(2026, 11, 21, 0, 0));
         assert_eq!(all.len(), 2);
         assert!(!all[0].deadline && all[1].deadline);
-        t.status = Some(Status::Done);
+        t.status = Status::Done;
         assert!(reminders_between(&[t], 10, dt(2026, 11, 17, 0, 0), dt(2026, 11, 21, 0, 0)).is_empty());
     }
 

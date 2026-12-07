@@ -67,6 +67,27 @@ pub fn migrate(mut value: serde_json::Value) -> Result<Data, String> {
         }
         obj.entry("trash").or_insert_with(|| serde_json::Value::Array(Vec::new()));
     }
+    // v3 -> v4: "no status" becomes the Backlog status. A missing or null status turns into `backlog` on every
+    // task and subtask, trashed ones included. Nothing else changes, and the order is kept.
+    if version < 4 {
+        let backlog = |t: &mut serde_json::Value| {
+            if let Some(t) = t.as_object_mut() {
+                if t.get("status").is_none_or(|s| s.is_null()) {
+                    t.insert("status".into(), "backlog".into());
+                }
+            }
+        };
+        if let Some(tasks) = obj.get_mut("tasks").and_then(|t| t.as_array_mut()) {
+            tasks.iter_mut().for_each(backlog);
+        }
+        if let Some(entries) = obj.get_mut("trash").and_then(|t| t.as_array_mut()) {
+            for e in entries.iter_mut().filter_map(|e| e.as_object_mut()) {
+                if let Some(tasks) = e.get_mut("tasks").and_then(|t| t.as_array_mut()) {
+                    tasks.iter_mut().for_each(backlog);
+                }
+            }
+        }
+    }
     obj.insert("version".into(), SCHEMA_VERSION.into());
     let mut data: Data = serde_json::from_value(value).map_err(|e| e.to_string())?;
     data.version = SCHEMA_VERSION;
@@ -284,7 +305,7 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join(DATA_FILE)).unwrap(), V2);
         let copy = dir.join(BACKUP_DIR).join(pre_migration_name(2));
         assert_eq!(fs::read_to_string(&copy).unwrap(), V2);
-        // The first save writes schema 3, and the copy is not overwritten or rotated away.
+        // The first save writes the current schema, and the copy is not overwritten or rotated away.
         save(&dir, &d, day(11, 24)).unwrap();
         assert_eq!(schema_of(&fs::read_to_string(dir.join(DATA_FILE)).unwrap()), SCHEMA_VERSION);
         assert_eq!(fs::read_to_string(&copy).unwrap(), V2);
@@ -292,6 +313,151 @@ mod tests {
         let (_, _) = load(&dir, "y");
         assert_eq!(fs::read_dir(dir.join(BACKUP_DIR)).unwrap().count(), 2); // the copy and the daily backup
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Everything except `status` (and the schema stamp), as JSON, per task, in order.
+    fn without_status(v: &serde_json::Value) -> Vec<serde_json::Value> {
+        fn strip(t: &serde_json::Value) -> serde_json::Value {
+            let mut t = t.clone();
+            let o = t.as_object_mut().unwrap();
+            o.remove("status");
+            for k in ["parent_id", "deadline_time"] {
+                if o.get(k).is_some_and(|x| x.is_null()) {
+                    o.remove(k);
+                }
+            }
+            t
+        }
+        let mut out: Vec<_> = v["tasks"].as_array().unwrap().iter().map(strip).collect();
+        for e in v["trash"].as_array().into_iter().flatten() {
+            out.extend(e["tasks"].as_array().unwrap().iter().map(strip));
+        }
+        out
+    }
+
+    fn assert_only_status_changed(old: &str, expect_trash: usize) {
+        let old_v: serde_json::Value = serde_json::from_str(old).unwrap();
+        let d = parse(old).unwrap();
+        assert_eq!(d.version, SCHEMA_VERSION);
+        assert_eq!(d.trash.len(), expect_trash);
+        let new_v = serde_json::to_value(&d).unwrap();
+        // Same number, ids and order of tasks, same fields except the status (and fields the old schema lacked).
+        let old_ids: Vec<_> = old_v["tasks"].as_array().unwrap().iter().map(|t| t["id"].clone()).collect();
+        let new_ids: Vec<_> = new_v["tasks"].as_array().unwrap().iter().map(|t| t["id"].clone()).collect();
+        assert_eq!(old_ids, new_ids);
+        let strip_defaults = |v: Vec<serde_json::Value>| -> Vec<serde_json::Value> {
+            v.into_iter()
+                .map(|mut t| {
+                    let o = t.as_object_mut().unwrap();
+                    o.retain(|_, x| !x.is_null() && x != &serde_json::json!([]) && x != &serde_json::json!("") && x != &serde_json::json!(false));
+                    t
+                })
+                .collect()
+        };
+        let mut old_t = strip_defaults(without_status(&old_v));
+        let mut new_t = strip_defaults(without_status(&new_v));
+        // `remind` default and similar serde defaults are written explicitly on the way out.
+        for t in old_t.iter_mut().chain(new_t.iter_mut()) {
+            let o = t.as_object_mut().unwrap();
+            o.remove("remind");
+        }
+        assert_eq!(old_t, new_t);
+        // Every task that had no status is backlog; every task that had one keeps it.
+        for (o, n) in old_v["tasks"].as_array().unwrap().iter().zip(new_v["tasks"].as_array().unwrap()) {
+            match o.get("status").filter(|s| !s.is_null()) {
+                None => assert_eq!(n["status"], "backlog"),
+                Some(s) => assert_eq!(&n["status"], s),
+            }
+        }
+        for (oe, ne) in old_v["trash"].as_array().into_iter().flatten().zip(new_v["trash"].as_array().into_iter().flatten()) {
+            for (o, n) in oe["tasks"].as_array().unwrap().iter().zip(ne["tasks"].as_array().unwrap()) {
+                assert_eq!(o["id"], n["id"]);
+                match o.get("status").filter(|s| !s.is_null()) {
+                    None => assert_eq!(n["status"], "backlog"),
+                    Some(s) => assert_eq!(&n["status"], s),
+                }
+            }
+        }
+        // A migrated file round-trips.
+        assert_eq!(parse(&serde_json::to_string(&d).unwrap()).unwrap(), d);
+    }
+
+    const T: &str = r#""created":"2026-11-01T10:00:00","updated":"2026-11-01T10:00:00""#;
+
+    fn schema_file(version: u32, with_subtasks: bool, with_trash: bool) -> String {
+        let ver = if version == 0 { String::new() } else { format!(r#""version":{version},"#) };
+        let dl = if version >= 1 { r#""deadline_time":null,"# } else { "" };
+        let par = |p: &str| if version >= 3 { format!(r#""parent_id":{p},"#) } else { String::new() };
+        let mut tasks = vec![
+            format!(r#"{{"id":"t1","profile":"work",{}{dl}"title":"No status","status":null,"priority":"high","deadline":"2026-11-20",{T}}}"#, par("null")),
+            format!(r#"{{"id":"t2","profile":"work",{}{dl}"title":"Missing status","description":"d",{T}}}"#, par("null")),
+            format!(r#"{{"id":"t3","profile":"personal",{}{dl}"title":"Doing","status":"in_progress",{T}}}"#, par("null")),
+            format!(r#"{{"id":"t4","profile":"personal",{}{dl}"title":"Done","status":"done","completed_at":"2026-11-02T10:00:00",{T}}}"#, par("null")),
+            format!(r#"{{"id":"t5","profile":"personal",{}{dl}"title":"Gym","scheduled":"2026-11-02","recurrence":{{"kind":"weekly","interval":1,"until":null}},"done_dates":["2026-11-09"],{T}}}"#, par("null")),
+            format!(r#"{{"id":"t6","profile":"personal",{}{dl}"title":"Cancelled","status":"cancelled",{T}}}"#, par("null")),
+            format!(r#"{{"id":"t7","profile":"personal",{}{dl}"title":"Todo","status":"todo",{T}}}"#, par("null")),
+        ];
+        if with_subtasks {
+            tasks.insert(1, format!(r#"{{"id":"s1","profile":"work",{}{dl}"title":"Sub no status","status":null,{T}}}"#, par(r#""t1""#)));
+            tasks.insert(2, format!(r#"{{"id":"s2","profile":"work",{}{dl}"title":"Sub done","status":"done",{T}}}"#, par(r#""t1""#)));
+        }
+        let trash = if with_trash {
+            format!(
+                r#","trash":[{{"id":"x1","deleted_at":"2026-11-10T10:00:00","index":1,"tasks":[
+                {{"id":"x1","profile":"work",{}{dl}"title":"Trashed no status","status":null,{T}}},
+                {{"id":"x2","profile":"work",{}{dl}"title":"Trashed sub","parent_id":"x1",{T}}},
+                {{"id":"x3","profile":"work",{}{dl}"title":"Trashed todo","status":"todo",{T}}}]}}]"#,
+                par("null"),
+                par(r#""x1""#),
+                par("null")
+            )
+        } else {
+            String::new()
+        };
+        format!(r#"{{{ver}"projects":[],"tasks":[{}]{trash}}}"#, tasks.join(","))
+    }
+
+    #[test]
+    fn migration_keeps_every_task_for_schemas_0_to_3() {
+        for v in 0..=3u32 {
+            assert_only_status_changed(&schema_file(v, v >= 3, v >= 3), if v >= 3 { 1 } else { 0 });
+        }
+        // A null status and a missing one both become backlog; the others are kept.
+        let d = parse(&schema_file(3, true, true)).unwrap();
+        let st = |id: &str| d.task(id).unwrap().status;
+        assert_eq!(st("t1"), crate::model::Status::Backlog);
+        assert_eq!(st("t2"), crate::model::Status::Backlog);
+        assert_eq!(st("s1"), crate::model::Status::Backlog);
+        assert_eq!(st("s2"), crate::model::Status::Done);
+        assert_eq!(st("t3"), crate::model::Status::InProgress);
+        assert_eq!(st("t6"), crate::model::Status::Cancelled);
+        assert_eq!(st("t7"), crate::model::Status::Todo);
+        let trashed: Vec<_> = d.trash[0].tasks.iter().map(|t| t.status).collect();
+        assert_eq!(trashed, [crate::model::Status::Backlog, crate::model::Status::Backlog, crate::model::Status::Todo]);
+        assert!(d.task("t5").unwrap().recurrence.is_some());
+        assert_eq!(d.task("t5").unwrap().done_dates.len(), 1);
+    }
+
+    #[test]
+    fn schema_3_file_gets_an_exact_backup_and_stays_untouched_until_saved() {
+        let dir = tmp("v3backup");
+        let text = schema_file(3, true, true);
+        fs::write(dir.join(DATA_FILE), &text).unwrap();
+        let (d, _) = load(&dir, "x");
+        assert_eq!(fs::read_to_string(dir.join(DATA_FILE)).unwrap(), text);
+        assert_eq!(fs::read_to_string(dir.join(BACKUP_DIR).join(pre_migration_name(3))).unwrap(), text);
+        assert_eq!(pre_migration_name(3), "before-schema-4-from-v3.json");
+        save(&dir, &d, day(12, 7)).unwrap();
+        assert_eq!(schema_of(&fs::read_to_string(dir.join(DATA_FILE)).unwrap()), 4);
+        assert_eq!(fs::read_to_string(dir.join(BACKUP_DIR).join(pre_migration_name(3))).unwrap(), text);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn new_tasks_default_to_todo_and_current_files_keep_their_status() {
+        assert_eq!(crate::model::Task::new(Profile::Work, "x", day(12, 7).and_hms_opt(9, 0, 0).unwrap()).status, crate::model::Status::Todo);
+        let v4 = r#"{"version":4,"tasks":[{"id":"a","profile":"work","title":"t","status":"backlog","created":"2026-11-01T10:00:00","updated":"2026-11-01T10:00:00"}]}"#;
+        assert_eq!(parse(v4).unwrap().tasks[0].status, crate::model::Status::Backlog);
     }
 
     #[test]
