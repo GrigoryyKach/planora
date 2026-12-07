@@ -149,7 +149,6 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, mut cfg: Config, dir: PathBuf, start_hidden: bool) -> Self {
         theme::set_accent(ACCENT);
         theme::install(&cc.egui_ctx, cfg.theme);
-        crate::icons::install(&cc.egui_ctx);
         // One rule for vertical alignment: every row is at least as tall as the tallest control (the segmented
         // control and icon buttons are 34 px), so labels, buttons, chips and icons that share a row are centred
         // on the same line instead of hugging the top.

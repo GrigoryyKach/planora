@@ -13,7 +13,6 @@ impl App {
     fn for_test(ctx: &egui::Context, mut cfg: Config, dir: PathBuf, data: Data) -> App {
         theme::set_accent(ACCENT);
         theme::install(ctx, cfg.theme);
-        crate::icons::install(ctx);
         ctx.all_styles_mut(|s| s.spacing.interact_size.y = ROW_H);
         cfg.notifications = false;
         cfg.check_updates = false;

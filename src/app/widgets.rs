@@ -40,11 +40,11 @@ pub fn hover_fill(ui: &Ui, id: egui::Id, hovered: bool, p: &Pal) -> Color32 {
     theme::alpha(selected_fill(p), (theme::fade(ui, id.with("hover"), hovered) * 255.0) as u8)
 }
 
-pub use crate::icons::Icon;
+pub use crate::lucide::Icon;
 
 /// Draws a Lucide icon centred at `c` within a `size`×`size` box.
 pub fn icon(p: &Painter, ic: Icon, c: Pos2, size: f32, col: Color32) {
-    crate::icons::draw(p, ic, c, size, col);
+    crate::lucide::paint(p, ic, c, size, col);
 }
 
 /// Size and hit area of the drag handle (Lucide `grip-vertical`) shared by the task list and the subtask list.
@@ -53,7 +53,7 @@ pub const GRIP_W: f32 = 16.0;
 /// Drag handle drawn centred at `c`: `active` while hovered or dragged, `enabled` false when it cannot be used.
 pub fn grip(p: &Painter, c: Pos2, active: bool, enabled: bool, pal: &Pal) {
     let col = if !enabled { theme::mix(pal.muted, pal.card, 0.5) } else if active { pal.text2 } else { pal.muted };
-    icon(p, Icon::Grip, c, 16.0, col);
+    icon(p, Icon::GripVertical, c, 16.0, col);
 }
 
 /// Where a dragged row lands: the number of the other rows whose centre is above the pointer.
@@ -76,11 +76,11 @@ pub fn icon_button(ui: &mut Ui, ic: Icon, size: f32, p: &Pal) -> Response {
 pub fn status_mark(painter: &Painter, c: Pos2, status: Status, done: bool, p: &Pal) {
     let status = if done && status != Status::Cancelled { Status::Done } else { status };
     let (ic, col) = match status {
-        Status::Backlog => (Icon::Backlog, p.muted),
-        Status::Todo => (Icon::Todo, p.muted),
-        Status::InProgress => (Icon::InProgress, p.accent),
-        Status::Done => (Icon::Done, p.positive),
-        Status::Cancelled => (Icon::Cancelled, p.negative),
+        Status::Backlog => (Icon::CircleDashed, p.muted),
+        Status::Todo => (Icon::Circle, p.muted),
+        Status::InProgress => (Icon::CircleDot, p.accent),
+        Status::Done => (Icon::CircleCheck, p.positive),
+        Status::Cancelled => (Icon::CircleX, p.negative),
     };
     icon(painter, ic, c, STATUS_ICON, col);
 }
@@ -210,7 +210,7 @@ pub fn btn_enabled(ui: &mut Ui, label: &str, kind: Btn, enabled: bool, p: &Pal) 
 
 /// Paints the dropdown chevron, vertically centred on the text row.
 fn chevron(ui: &Ui, rect: Rect, color: Color32) {
-    icon(ui.painter(), Icon::Down, rect.center() + vec2(0.0, CHEVRON_NUDGE), 16.0, color);
+    icon(ui.painter(), Icon::ChevronDown, rect.center() + vec2(0.0, CHEVRON_NUDGE), 16.0, color);
 }
 
 /// Pixels to move the chevron so it looks level with the text.

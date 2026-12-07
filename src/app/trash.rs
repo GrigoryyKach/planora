@@ -288,7 +288,7 @@ impl App {
         if dresp.hovered() {
             ui.painter().rect_filled(del, theme::R_CONTROL as f32, p.raised_hi);
         }
-        widgets::icon(ui.painter(), Icon::Trash, del.center(), 16.0, if dresp.hovered() { p.negative } else { p.muted });
+        widgets::icon(ui.painter(), Icon::Trash2, del.center(), 16.0, if dresp.hovered() { p.negative } else { p.muted });
         if dresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(t.delete_forever).clicked() {
             *purge = Some(e.id.clone());
         }

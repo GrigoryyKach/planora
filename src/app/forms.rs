@@ -91,7 +91,7 @@ impl App {
                 if resp.clicked() {
                     pick = Some(resp.rect);
                 }
-                if date.is_some() && widgets::icon_button(ui, Icon::Close, 26.0, p).clicked() {
+                if date.is_some() && widgets::icon_button(ui, Icon::X, 26.0, p).clicked() {
                     date = None;
                 }
             });

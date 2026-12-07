@@ -553,7 +553,7 @@ impl App {
             let cr = Rect::from_center_size(pos2(rect.left() + CHEVRON_X, cy), vec2(14.0, 28.0));
             let cresp = ui.interact(cr, ui.scope_id().with(("chevron", &task.id)), Sense::click());
             let col = theme::mix(p.muted, p.text, theme::fade(ui, cresp.id.with("hover"), cresp.hovered()));
-            widgets::icon(ui.painter(), if g.expanded { Icon::Down } else { Icon::Right }, cr.center(), 16.0, col);
+            widgets::icon(ui.painter(), if g.expanded { Icon::ChevronDown } else { Icon::ChevronRight }, cr.center(), 16.0, col);
             if cresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(if g.expanded { t.hide_subtasks } else { t.show_subtasks }).clicked() {
                 act = Some(RowAct::ToggleExpand(task.id.clone()));
                 chevron_hit = true;

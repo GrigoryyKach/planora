@@ -171,7 +171,7 @@ impl App {
                     }
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::icon_button(ui, Icon::Close, 30.0, p).clicked() {
+                    if widgets::icon_button(ui, Icon::X, 30.0, p).clicked() {
                         close = true;
                     }
                 });
@@ -246,12 +246,12 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(size.x - 24.0);
                     ui.horizontal(|ui| {
-                        if widgets::icon_button(ui, Icon::Left, 28.0, p).clicked() {
+                        if widgets::icon_button(ui, Icon::ChevronLeft, 28.0, p).clicked() {
                             pk.month = calendar::shift_month(pk.month.0, pk.month.1, -1);
                         }
                         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 36.0, 28.0), Sense::hover());
                         ui.painter().text(r.center(), Align2::CENTER_CENTER, fmt::month_title(self.lang, pk.month.0, pk.month.1), theme::medium(14.0), p.text);
-                        if widgets::icon_button(ui, Icon::Right, 28.0, p).clicked() {
+                        if widgets::icon_button(ui, Icon::ChevronRight, 28.0, p).clicked() {
                             pk.month = calendar::shift_month(pk.month.0, pk.month.1, 1);
                         }
                     });
@@ -341,7 +341,7 @@ impl App {
                                 undo = true;
                             }
                         }
-                        if widgets::icon_button(ui, Icon::Close, 22.0, &dark).clicked() {
+                        if widgets::icon_button(ui, Icon::X, 22.0, &dark).clicked() {
                             dismiss = true;
                         }
                     });

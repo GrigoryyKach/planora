@@ -46,7 +46,7 @@ pub fn paint_chip(
     // Closed (done or cancelled) and past plan dates are muted; only an overdue deadline carries the red flag.
     let col = if item.done || item.past { p.muted } else { p.text };
     if cancelled {
-        widgets::icon(painter, Icon::Close, pos2(x + 4.0, cy), 10.0, p.negative);
+        widgets::icon(painter, Icon::X, pos2(x + 4.0, cy), 10.0, p.negative);
         x += 14.0;
     }
     if item.kind == ItemKind::Deadline {
@@ -127,13 +127,13 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new(fmt::month_title(self.lang, year, month)).font(theme::medium(24.0)).color(p.text));
             ui.add_space(8.0);
-            if widgets::icon_button(ui, Icon::Left, 32.0, p).on_hover_text(format!("{} (PgUp)", t.prev_month)).clicked() {
+            if widgets::icon_button(ui, Icon::ChevronLeft, 32.0, p).on_hover_text(format!("{} (PgUp)", t.prev_month)).clicked() {
                 self.cal = calendar::shift_month(year, month, -1);
             }
             if widgets::btn(ui, t.today_btn, Btn::Secondary, p).clicked() {
                 self.cal = (self.today.year(), self.today.month());
             }
-            if widgets::icon_button(ui, Icon::Right, 32.0, p).on_hover_text(format!("{} (PgDn)", t.next_month)).clicked() {
+            if widgets::icon_button(ui, Icon::ChevronRight, 32.0, p).on_hover_text(format!("{} (PgDn)", t.next_month)).clicked() {
                 self.cal = calendar::shift_month(year, month, 1);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.header_right(ui, p, true, None));

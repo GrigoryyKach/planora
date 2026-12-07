@@ -201,10 +201,10 @@ impl App {
                 }
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if widgets::icon_button(ui, Icon::Close, 30.0, p).on_hover_text(format!("{} (Esc)", t.close)).clicked() {
+                if widgets::icon_button(ui, Icon::X, 30.0, p).on_hover_text(format!("{} (Esc)", t.close)).clicked() {
                     close = true;
                 }
-                if widgets::icon_button(ui, Icon::Trash, 30.0, p).on_hover_text(t.delete).clicked() {
+                if widgets::icon_button(ui, Icon::Trash2, 30.0, p).on_hover_text(t.delete).clicked() {
                     delete = true;
                 }
             });
@@ -346,7 +346,7 @@ impl App {
                     if dresp.hovered() {
                         ui.painter().rect_filled(del, theme::R_CONTROL as f32, p.raised_hi);
                     }
-                    widgets::icon(ui.painter(), Icon::Trash, del.center(), 14.0, if dresp.hovered() { p.negative } else { p.muted });
+                    widgets::icon(ui.painter(), Icon::Trash2, del.center(), 14.0, if dresp.hovered() { p.negative } else { p.muted });
                     if dresp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(t.delete).clicked() {
                         sub_delete = Some(sr.id.clone());
                     }
@@ -504,7 +504,7 @@ impl App {
                             ctx.copy_text(normalize_url(&l.url));
                         }
                     }
-                    if widgets::icon_button(ui, Icon::Close, 24.0, p).clicked() {
+                    if widgets::icon_button(ui, Icon::X, 24.0, p).clicked() {
                         remove_link = Some(i);
                     }
                 });
@@ -546,7 +546,7 @@ impl App {
                             .text_color(col)
                             .font(theme::reg(14.0)),
                     );
-                    if widgets::icon_button(ui, Icon::Close, 24.0, p).clicked() {
+                    if widgets::icon_button(ui, Icon::X, 24.0, p).clicked() {
                         remove_item = Some(i);
                     }
                 });
@@ -638,7 +638,7 @@ impl App {
                 }
                 if value.is_some() {
                     extra(ui);
-                    if widgets::icon_button(ui, Icon::Close, 26.0, p).on_hover_text(t.clear).clicked() {
+                    if widgets::icon_button(ui, Icon::X, 26.0, p).on_hover_text(t.clear).clicked() {
                         *value = None;
                     }
                 }

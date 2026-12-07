@@ -95,7 +95,7 @@ impl App {
                 widgets::mark_glyph(ui.painter(), mark.center(), p.accent);
                 ui.label(RichText::new("Planora").font(theme::medium(18.0)).color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::icon_button(ui, Icon::Left, 28.0, p).on_hover_text(t.collapse_sidebar).clicked() {
+                    if widgets::icon_button(ui, Icon::ChevronLeft, 28.0, p).on_hover_text(t.collapse_sidebar).clicked() {
                         toggle = true;
                     }
                 });
@@ -120,7 +120,7 @@ impl App {
                 .sum::<usize>();
             let overdue = overdue_items(&self.data.tasks, self.now, ProfileFilter::All).len();
             let row = |icon, label, counts, selected| Row { icon: Some(icon), dot: None, label, counts, selected, collapsed, draggable: false };
-            if nav_row(ui, p, row(Icon::Today, t.today, (overdue, today_count), cur == Nav::Today)).clicked() {
+            if nav_row(ui, p, row(Icon::CalendarCheck, t.today, (overdue, today_count), cur == Nav::Today)).clicked() {
                 nav = Some(Nav::Today);
             }
             if nav_row(ui, p, row(Icon::Calendar, t.calendar, (0, 0), cur == Nav::Calendar)).clicked() {
@@ -244,13 +244,13 @@ impl App {
 
         ui.add_space(8.0);
         // The Trash sits above Settings; its count is the number of items waiting in it.
-        let trash = Row { icon: Some(Icon::Trash), dot: None, label: t.trash, counts: (0, self.data.trash.len()), selected: self.cfg.nav == Nav::Trash, collapsed, draggable: false };
+        let trash = Row { icon: Some(Icon::Trash2), dot: None, label: t.trash, counts: (0, self.data.trash.len()), selected: self.cfg.nav == Nav::Trash, collapsed, draggable: false };
         if nav_row(ui, p, trash).clicked() {
             self.go(&ctx, Nav::Trash);
         }
         ui.add_space(2.0);
         let cur = self.cfg.nav == Nav::Settings;
-        let r = Row { icon: Some(Icon::Gear), dot: None, label: t.settings, counts: (0, 0), selected: cur, collapsed, draggable: false };
+        let r = Row { icon: Some(Icon::Settings), dot: None, label: t.settings, counts: (0, 0), selected: cur, collapsed, draggable: false };
         if nav_row(ui, p, r).clicked() {
             self.go(&ctx, Nav::Settings);
         }
