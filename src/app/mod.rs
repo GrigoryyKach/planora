@@ -424,9 +424,11 @@ impl App {
 
     pub fn duplicate_task(&mut self, ctx: &egui::Context, id: &str) {
         let Some(index) = self.data.tasks.iter().position(|t| t.id == id) else { return };
+        let dir = self.dir.clone();
         let copy_of = |t: &Task, now: NaiveDateTime| {
             let mut copy = t.clone();
             copy.id = new_id();
+            copy.description = rich_text::images::copy_pictures(&dir, &t.id, &copy.id, &t.description);
             copy.created = now;
             copy.updated = now;
             copy.completed_at = None;

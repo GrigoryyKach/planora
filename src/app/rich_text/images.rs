@@ -227,6 +227,30 @@ impl ImageCache {
 
 }
 
+/// For a copied task: copies the pictures the description points to into the new task's folder and returns the
+/// description with the paths rewritten. A picture that cannot be copied keeps its old path.
+pub fn copy_pictures(dir: &Path, from_id: &str, to_id: &str, description: &str) -> String {
+    let prefix = format!("attachments/{from_id}/");
+    let mut out = String::with_capacity(description.len());
+    let mut rest = description;
+    while let Some(i) = rest.find(&prefix) {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + prefix.len()..];
+        let end = tail.find(|c: char| c == ')' || c.is_whitespace() || c == '"').unwrap_or(tail.len());
+        let file = &tail[..end];
+        let copied = !file.is_empty()
+            && !file.contains(['/', '\\'])
+            && file != ".."
+            && std::fs::create_dir_all(task_dir(dir, to_id)).is_ok()
+            && std::fs::copy(task_dir(dir, from_id).join(file), task_dir(dir, to_id).join(file)).is_ok();
+        out.push_str(&if copied { rel_path(to_id, "") } else { prefix.clone() });
+        out.push_str(file);
+        rest = &tail[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Opens a picture in the system viewer.
 pub fn open_in_viewer(path: &Path) {
     #[cfg(windows)]
@@ -263,6 +287,24 @@ mod tests {
         let mut out = Cursor::new(Vec::new());
         DynamicImage::ImageRgba8(img).write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn copied_pictures_get_their_own_files_and_paths() {
+        let dir = tmp("copy");
+        let src = dir.join("a.png");
+        std::fs::write(&src, png(8, 8)).unwrap();
+        let rel = import_file(&dir, "old", &src).unwrap();
+        let desc = format!("text\n\n![]({rel})\n\n![]({rel})");
+        let out = copy_pictures(&dir, "old", "new", &desc);
+        let new_rel = rel.replace("attachments/old/", "attachments/new/");
+        assert_eq!(out, desc.replace(&rel, &new_rel));
+        assert!(dir.join(&new_rel).exists() && dir.join(&rel).exists());
+        // Deleting the original does not touch the copy.
+        std::fs::remove_dir_all(task_dir(&dir, "old")).unwrap();
+        assert!(dir.join(&new_rel).exists());
+        // A missing file keeps its old path.
+        assert_eq!(copy_pictures(&dir, "old", "n2", "![](attachments/old/none.png)"), "![](attachments/old/none.png)");
     }
 
     #[test]
