@@ -48,8 +48,7 @@ impl App {
             row_rects: Vec::new(),
             #[cfg(debug_assertions)]
             demo_frame: 0,
-            editor_rect: None,
-            editor_touched: false,
+            text_focused: false,
             modal_was_open: false,
             data_dirty: None,
             cfg_dirty: None,
@@ -68,6 +67,7 @@ struct H {
     ctx: egui::Context,
     app: App,
     t: f64,
+    size: egui::Vec2,
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -103,13 +103,13 @@ impl H {
         cfg.expanded = data.tasks.iter().filter_map(|t| t.parent_id.clone()).collect();
         tweak(&mut cfg);
         let app = App::for_test(&ctx, cfg, tmp("app"), data);
-        let mut h = H { ctx, app, t: 1.0 };
+        let mut h = H { ctx, app, t: 1.0, size: vec2(1100.0, 780.0) };
         h.frames(4);
         h
     }
     fn frame(&mut self, events: Vec<Event>) {
         let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1100.0, 780.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
             time: Some(self.t),
             events,
             ..Default::default()
@@ -381,4 +381,162 @@ fn the_new_order_survives_a_restart() {
     let ctx = egui::Context::default();
     let again = App::for_test(&ctx, Config::default(), dir.to_path_buf(), loaded);
     assert_eq!(again.data.tasks[2].title, "T1");
+}
+
+// ───────────────────────── the task page ─────────────────────────
+
+fn with_parent() -> Data {
+    let mut d = project_data();
+    let p = task(&mut d, "P");
+    d.add_subtask(&p, "s1", now());
+    d
+}
+
+/// The id of the subtask `with_parent` made.
+fn sub_id(h: &H) -> String {
+    h.app.data.tasks.iter().find(|t| t.parent_id.is_some()).unwrap().id.clone()
+}
+
+fn open_id(h: &H) -> Option<String> {
+    h.app.editor.as_ref().map(|e| e.id.clone())
+}
+
+#[test]
+fn a_task_opens_as_a_page_over_the_list_and_a_click_outside_does_not_close_it() {
+    let mut h = H::new(four(), |_| {});
+    let r = h.rect("t2");
+    let title = pos2(r.left() + 120.0, r.center().y);
+    h.press(title);
+    h.release(title);
+    assert_eq!(open_id(&h).as_deref(), Some("t2"));
+    // The list is gone from under the page.
+    h.frames(3);
+    let nav_before = h.app.cfg.nav.clone();
+    let blank = pos2(700.0, 700.0);
+    h.press(blank);
+    h.release(blank);
+    assert_eq!(open_id(&h).as_deref(), Some("t2"), "a click on empty space keeps the page");
+    assert_eq!(h.app.cfg.nav, nav_before, "the sidebar keeps its choice");
+}
+
+#[test]
+fn back_goes_to_the_parent_and_then_to_the_list() {
+    let mut h = H::new(with_parent(), |_| {});
+    h.app.open_editor("p");
+    h.frames(3);
+    let sub = sub_id(&h);
+    h.app.open_editor(&sub);
+    h.frames(3);
+    assert_eq!(open_id(&h), Some(sub));
+    assert_eq!(h.app.editor.as_ref().unwrap().history, ["p"]);
+    h.app.page_back(&h.ctx.clone());
+    h.frames(3);
+    assert_eq!(open_id(&h).as_deref(), Some("p"));
+    h.app.page_back(&h.ctx.clone());
+    h.frames(3);
+    assert!(h.app.editor.is_none(), "the list again");
+}
+
+#[test]
+fn alt_left_goes_back() {
+    let mut h = H::new(with_parent(), |_| {});
+    h.app.open_editor("p");
+    let sub = sub_id(&h);
+    h.app.open_editor(&sub);
+    h.frames(3);
+    let mods = Modifiers::ALT;
+    h.frame(vec![Event::Key { key: Key::ArrowLeft, physical_key: Some(Key::ArrowLeft), pressed: true, repeat: false, modifiers: mods }]);
+    h.frames(3);
+    assert_eq!(open_id(&h).as_deref(), Some("p"));
+}
+
+#[test]
+fn escape_first_leaves_the_text_field_and_then_closes_the_page() {
+    let mut d = project_data();
+    let mut t = Task::new(Profile::Work, "", now());
+    t.id = "blank".into();
+    t.project_id = Some(PID.into());
+    d.tasks.push(t);
+    let mut h = H::new(d, |_| {});
+    h.app.open_editor("blank");
+    h.frames(4);
+    assert!(h.ctx.memory(|m| m.focused()).is_some(), "the empty title has the cursor");
+    h.key_escape();
+    h.frames(2);
+    assert!(h.app.editor.is_some(), "the first Esc only leaves the field");
+    assert!(h.ctx.memory(|m| m.focused()).is_none());
+    h.key_escape();
+    h.frames(2);
+    assert!(h.app.editor.is_none(), "the second one closes the page");
+}
+
+#[test]
+fn a_sidebar_click_leaves_the_page_even_on_the_item_that_is_already_chosen() {
+    let mut h = H::new(four(), |_| {});
+    h.app.open_editor("t1");
+    h.frames(3);
+    let ctx = h.ctx.clone();
+    let nav = h.app.cfg.nav.clone();
+    h.app.go(&ctx, nav);
+    assert!(h.app.editor.is_none());
+}
+
+#[test]
+fn deleting_the_open_task_closes_the_page_without_a_panic() {
+    let mut h = H::new(with_parent(), |_| {});
+    let sub = sub_id(&h);
+    h.app.open_editor(&sub);
+    h.frames(3);
+    h.app.data.tasks.clear();
+    h.frames(3);
+    assert!(h.app.editor.is_none());
+    let ctx = h.ctx.clone();
+    h.app.open_editor("p");
+    h.app.delete_task(&ctx, "p");
+    h.frames(2);
+    assert!(h.app.editor.is_none());
+}
+
+#[test]
+fn the_page_lays_out_at_the_smallest_window_and_at_a_big_one() {
+    for size in [vec2(900.0, 600.0), vec2(1120.0, 660.0), vec2(1400.0, 900.0)] {
+        let mut h = H::new(with_parent(), |_| {});
+        h.size = size;
+        h.app.open_editor("p");
+        h.frames(4);
+        assert!(h.app.editor.is_some(), "{size:?}");
+        let sub = sub_id(&h);
+        h.app.open_editor(&sub);
+        h.frames(4);
+        assert!(h.app.editor.is_some(), "{size:?}");
+    }
+}
+
+#[test]
+fn the_page_does_not_change_a_plain_description() {
+    let mut d = project_data();
+    let id = task(&mut d, "Plain");
+    d.task_mut(&id).unwrap().description = "old note\nsecond line\n\n\nodd spacing".into();
+    let mut h = H::new(d, |_| {});
+    h.app.open_editor("plain");
+    h.frames(6);
+    h.app.close_page();
+    assert_eq!(h.app.data.task("plain").unwrap().description, "old note\nsecond line\n\n\nodd spacing");
+}
+
+#[test]
+fn leaving_the_page_deletes_pictures_nothing_refers_to() {
+    let mut d = project_data();
+    let id = task(&mut d, "Pics");
+    d.task_mut(&id).unwrap().description = "![](attachments/pics/keep.png)".into();
+    let mut h = H::new(d, |_| {});
+    let folder = h.app.dir.join("attachments").join("pics");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("keep.png"), b"x").unwrap();
+    std::fs::write(folder.join("loose.png"), b"x").unwrap();
+    h.app.open_editor("pics");
+    h.frames(3);
+    h.app.close_page();
+    assert!(folder.join("keep.png").exists());
+    assert!(!folder.join("loose.png").exists());
 }

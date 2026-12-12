@@ -138,9 +138,7 @@ strings! {
         next_deadline: "Next: {date}", "Дедлайн: {date}", "Дедлайн: {date}";
 
         // Editor
-        task: "Task", "Задача", "Завдання";
         title_hint: "What needs to be done?", "Что нужно сделать?", "Що потрібно зробити?";
-        when: "When", "Когда", "Коли";
         scheduled_label: "Planned", "План", "План";
         repeat: "Repeat", "Повтор", "Повтор";
         rec_none: "None", "Нет", "Ні";
@@ -158,7 +156,6 @@ strings! {
         remind_off: "Off", "Выкл.", "Вимк.";
         remind_at: "At the time", "В момент события", "У момент події";
         remind_min: "{n} min before", "За {n} мин", "За {n} хв";
-        description: "Description", "Описание", "Опис";
         description_hint: "Notes", "Заметки", "Нотатки";
         links: "Links", "Ссылки", "Посилання";
         link_title_hint: "Title (optional)", "Название (необязательно)", "Назва (необовʼязково)";
@@ -167,6 +164,31 @@ strings! {
         checklist: "Checklist", "Чек-лист", "Чекліст";
         add_item_hint: "Add a checklist item", "Добавить пункт", "Додати пункт";
         created_updated: "Created {c} · Updated {u}", "Создана {c} · Изменена {u}", "Створено {c} · Змінено {u}";
+
+        // Task page
+        back: "Back", "Назад", "Назад";
+        more_actions: "More actions", "Ещё", "Ще";
+        time_label: "Time", "Время", "Час";
+        project_label: "Project", "Проект", "Проєкт";
+        profile_label: "Profile", "Профиль", "Профіль";
+        fmt_bold: "Bold", "Жирный", "Жирний";
+        fmt_italic: "Italic", "Курсив", "Курсив";
+        fmt_strike: "Strikethrough", "Зачёркнутый", "Закреслений";
+        fmt_code: "Code", "Код", "Код";
+        fmt_h1: "Heading 1", "Заголовок 1", "Заголовок 1";
+        fmt_h2: "Heading 2", "Заголовок 2", "Заголовок 2";
+        fmt_bullets: "Bulleted list", "Маркированный список", "Маркований список";
+        fmt_numbers: "Numbered list", "Нумерованный список", "Нумерований список";
+        fmt_todos: "To-do list", "Список с флажками", "Список із прапорцями";
+        fmt_quote: "Quote", "Цитата", "Цитата";
+        fmt_link: "Link", "Ссылка", "Посилання";
+        fmt_image: "Image", "Картинка", "Зображення";
+        image_missing: "Image not found", "Картинка не найдена", "Зображення не знайдено";
+        image_open: "Open in the viewer", "Открыть в просмотрщике", "Відкрити в переглядачі";
+        image_remove: "Remove image", "Удалить картинку", "Видалити зображення";
+        image_too_big: "The image is larger than 20 MB", "Картинка больше 20 МБ", "Зображення більше 20 МБ";
+        image_failed: "Could not add the image", "Не удалось добавить картинку", "Не вдалося додати зображення";
+        images_filter: "Images", "Картинки", "Зображення";
 
         // Search
         search_hint: "Search tasks by title or description", "Поиск по названию и описанию", "Пошук за назвою й описом";
@@ -255,7 +277,6 @@ strings! {
         subtasks: "Subtasks", "Подзадачи", "Підзавдання";
         add_subtask: "Add subtask", "Добавить подзадачу", "Додати підзавдання";
         add_subtask_hint: "Add a subtask and press Enter", "Новая подзадача, затем Enter", "Нове підзавдання, потім Enter";
-        subtask_of: "Subtask of", "Подзадача для", "Підзавдання для";
         convert_to_task: "Convert to task", "Сделать обычной задачей", "Зробити звичайним завданням";
         make_subtask: "Make subtask of…", "Сделать подзадачей…", "Зробити підзавданням…";
         pick_parent_hint: "Search for the parent task", "Найдите родительскую задачу", "Знайдіть батьківське завдання";

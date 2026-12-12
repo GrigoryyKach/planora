@@ -4,7 +4,7 @@
 Usage:  python tools/demo-data.py <folder>
 Then:   set PLANORA_DATA_DIR=<folder> and start Planora.exe. Never point this at your real %APPDATA%\Planora.
 """
-import json, sys, os, datetime as dt
+import json, sys, os, struct, zlib, datetime as dt
 
 folder = sys.argv[1] if len(sys.argv) > 1 else "demo-data"
 os.makedirs(folder, exist_ok=True)
@@ -80,8 +80,49 @@ task("personal", "Water the plants", None, scheduled=day(-1), recurrence={"kind"
 
 task("work", "Design review", web, scheduled=day(0), time="11:00:00", remind={"min": 15}, priority="high",
      description="Walk through the homepage mockups with the team.", checklist=chk(("Prepare slides", True), ("Share the Figma link", False)))
-copy = task("work", "Write landing page copy", web, status="in_progress", priority="urgent", deadline=day(1),
-            description="Hero, features and pricing. Keep it short and concrete.")
+copy = task("work", "Write landing page copy", web, status="in_progress", priority="urgent", deadline=day(1))
+
+
+def swatch_png(width=1200, height=420):
+    """A small colour-swatch picture for the rich description (a pure-Python PNG writer)."""
+    colours = [(0x4f, 0x6b, 0xff), (0x2e, 0xc4, 0xb6), (0xf5, 0x9e, 0x0b), (0xec, 0x48, 0x99), (0x8a, 0x5b, 0xff)]
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)
+        for x in range(width):
+            base = colours[x * len(colours) // width]
+            shade = 1.0 - 0.45 * (y / height)
+            rows.extend(int(c * shade) for c in base)
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b"")
+
+
+os.makedirs(os.path.join(folder, "attachments", copy["id"]), exist_ok=True)
+with open(os.path.join(folder, "attachments", copy["id"], "palette.png"), "wb") as f:
+    f.write(swatch_png())
+copy["description"] = f"""## Goal
+Hero, features and pricing. Keep it **short** and *concrete*, in `plain words`. Brand notes live in the [style guide](https://example.com/style).
+
+![](attachments/{copy["id"]}/palette.png)
+
+### Sections
+- [x] Headline
+- [ ] Feature grid
+  - Three columns on desktop
+  - One column on mobile
+- [ ] Pricing table
+
+1. Draft the copy
+2. Review with the team
+3. Publish
+
+> Say what the product does in one sentence.
+
+---
+
+Final pass: ~~lorem ipsum~~ real text only."""
 sub(copy, "Draft the headline", status="done", priority="medium", scheduled=day(-1))
 sub(copy, "Write the features section", status="in_progress", priority="high", scheduled=day(0), time="15:00:00", remind={"min": 10})
 sub(copy, "Review with the team", status="todo", deadline=day(1), deadline_time="12:00:00")

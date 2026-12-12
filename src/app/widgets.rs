@@ -129,38 +129,6 @@ pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize, colors
     picked
 }
 
-/// Row of selectable chips (radius 8, not pills). `selected` is the index or `None`. Returns `Some(new)` when
-/// clicked; clicking the selected chip clears it when `clearable`. The chosen chip is a raised surface with an
-/// outline; a colour dot (priority) is the only colour.
-pub fn pills(ui: &mut Ui, id: &str, labels: &[&str], colors: &[Option<Color32>], selected: Option<usize>, clearable: bool, p: &Pal) -> Option<Option<usize>> {
-    let mut out = None;
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-        for (i, l) in labels.iter().enumerate() {
-            let on = selected == Some(i);
-            let dot_col = colors.get(i).copied().flatten();
-            let font = theme::reg(13.0);
-            let g = ui.painter().layout_no_wrap(l.to_string(), font.clone(), p.text);
-            let dot = if dot_col.is_some() { 14.0 } else { 0.0 };
-            let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 24.0 + dot, 28.0), Sense::click());
-            let t = theme::fade(ui, resp.id.with("hover"), resp.hovered() && !on);
-            let fill = if on { p.raised } else { theme::alpha(p.raised, (t * 255.0) as u8) };
-            ui.painter().rect(r, 8.0, fill, Stroke::new(1.0, if on { p.line_hi } else { p.line }), StrokeKind::Inside);
-            let mut x = r.left() + 12.0;
-            if let Some(c) = dot_col {
-                ui.painter().circle_filled(pos2(x + 3.0, r.center().y), 4.0, c);
-                x += dot;
-            }
-            ui.painter().text(pos2(x, r.center().y), Align2::LEFT_CENTER, l, font, if on { p.text } else { theme::mix(p.text2, p.text, t) });
-            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                let _ = id;
-                out = Some(if on && clearable { None } else { Some(i) });
-            }
-        }
-    });
-    out
-}
-
 /// Single-line text input in the suite style.
 pub fn input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     ui.add(

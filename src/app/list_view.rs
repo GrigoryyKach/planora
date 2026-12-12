@@ -113,7 +113,7 @@ impl App {
             return false;
         }
         let q = f.text.trim().to_lowercase();
-        if !q.is_empty() && !t.title.to_lowercase().contains(&q) && !t.description.to_lowercase().contains(&q) {
+        if !q.is_empty() && !t.title.to_lowercase().contains(&q) && !super::plain_description(&t.description).to_lowercase().contains(&q) {
             return false;
         }
         if f.status.iter().any(|b| *b) {

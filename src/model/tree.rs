@@ -262,7 +262,7 @@ impl Data {
         if q.is_empty() {
             return Vec::new();
         }
-        self.tasks.iter().filter(|x| x.title.to_lowercase().contains(&q) || x.description.to_lowercase().contains(&q)).collect()
+        self.tasks.iter().filter(|x| x.title.to_lowercase().contains(&q) || crate::app::plain_description(&x.description).to_lowercase().contains(&q)).collect()
     }
 
     /// Repairs the parent links after loading or importing: a subtask whose parent is missing, is itself a

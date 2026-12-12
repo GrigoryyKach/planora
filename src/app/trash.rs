@@ -111,7 +111,9 @@ impl App {
             confirm |= f.confirm;
         });
         if confirm {
+            let before = super::rich_text::images::trashed_ids(&self.data);
             self.data.delete_forever(&id);
+            self.forget_pictures(&before);
             self.touch_data(ctx);
             return None;
         }
@@ -140,7 +142,9 @@ impl App {
             confirm |= f.confirm;
         });
         if confirm {
+            let before = super::rich_text::images::trashed_ids(&self.data);
             self.data.empty_trash();
+            self.forget_pictures(&before);
             self.touch_data(ctx);
             return None;
         }

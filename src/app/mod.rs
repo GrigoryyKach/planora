@@ -23,25 +23,30 @@ use crate::tray::Tray;
 
 mod calendar_view;
 mod dialogs;
+#[cfg(debug_assertions)]
+mod demo;
 #[cfg(test)]
 mod drag_tests;
-mod editor;
+mod rich_text;
 mod export;
 mod forms;
 mod list_view;
 mod overlays;
 mod settings_view;
 mod sidebar;
+mod task_page;
+mod task_props;
 mod today_view;
 mod trash;
 pub mod widgets;
 
 pub use dialogs::Dialog;
 
-/// Width of the task side panel.
-pub const EDITOR_W: f32 = 372.0;
-/// The central area keeps at least this much when the side panel is open.
-const MIN_CENTRAL_W: f32 = 520.0;
+/// A description without its Markdown marks, for search.
+pub fn plain_description(md: &str) -> String {
+    rich_text::blocks::plain_text(md)
+}
+
 /// Minimum row height (see `App::new`).
 pub const ROW_H: f32 = 34.0;
 pub const ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
@@ -111,7 +116,8 @@ pub struct App {
     pub cal: (i32, u32),
     pub drag: Option<Drag>,
     pub day_panel: Option<NaiveDate>,
-    pub editor: Option<editor::Editor>,
+    /// The task page, when one is open (it takes the whole central area).
+    pub editor: Option<task_page::Page>,
     pub selected: Option<String>,
     /// A task row dragged by its handle in the list.
     pub list_drag: Option<list_view::ListDrag>,
@@ -130,10 +136,8 @@ pub struct App {
     /// Frame counter of the scripted demo drag (debug builds with `PLANORA_DATA_DIR` only).
     #[cfg(debug_assertions)]
     pub demo_frame: u32,
-    /// Where the task side panel was drawn last frame (for the click-outside rule).
-    editor_rect: Option<Rect>,
-    /// A task was opened during this frame (so the same click must not also close the panel).
-    editor_touched: bool,
+    /// A text field had the keyboard at the end of the last frame (Esc then only leaves the field).
+    text_focused: bool,
     modal_was_open: bool,
     data_dirty: Option<f64>,
     cfg_dirty: Option<f64>,
@@ -162,7 +166,11 @@ impl App {
         let now = Local::now().naive_local();
         let (mut data, outcome) = storage::load(&dir, &now.format("%Y%m%d-%H%M%S").to_string());
         // Items that outstayed the retention period go at startup (and once a day while the app runs).
+        let before = rich_text::images::trashed_ids(&data);
         let purged = data.purge_expired(now, cfg.trash_days) > 0;
+        if purged {
+            rich_text::images::remove_tasks(&dir, &rich_text::images::gone_for_good(&before, &data), &data);
+        }
         // Only parents that still have subtasks keep an "expanded" mark.
         let before = cfg.expanded.len();
         cfg.expanded.retain(|id| data.has_subtasks(id));
@@ -248,8 +256,7 @@ impl App {
             row_rects: Vec::new(),
             #[cfg(debug_assertions)]
             demo_frame: 0,
-            editor_rect: None,
-            editor_touched: false,
+            text_focused: false,
             modal_was_open: false,
             data_dirty: purged.then_some(0.0),
             cfg_dirty,
@@ -401,9 +408,17 @@ impl App {
 
     /// Removes what outstayed the retention period. Runs at startup and once a day.
     pub fn purge_trash(&mut self, ctx: &egui::Context) {
+        let before = rich_text::images::trashed_ids(&self.data);
         if self.data.purge_expired(self.now, self.cfg.trash_days) > 0 {
+            self.forget_pictures(&before);
             self.touch_data(ctx);
         }
+    }
+
+    /// Deletes the pictures of tasks that left the Trash for good (`before` is who was in it earlier).
+    pub fn forget_pictures(&self, before: &[String]) {
+        let gone = rich_text::images::gone_for_good(before, &self.data);
+        rich_text::images::remove_tasks(&self.dir, &gone, &self.data);
     }
 
     pub fn duplicate_task(&mut self, ctx: &egui::Context, id: &str) {
@@ -552,20 +567,13 @@ impl App {
         }
     }
 
-    pub fn open_editor(&mut self, id: &str) {
-        if self.data.task(id).is_some() {
-            self.editor = Some(editor::Editor::new(id.to_string()));
-            self.editor_touched = true;
-            self.selected = Some(id.to_string());
-            self.day_panel = None;
-        }
-    }
-
     pub fn go(&mut self, ctx: &egui::Context, nav: Nav) {
+        // Any click in the sidebar leaves the task page, also the one on the item that is already chosen.
+        if self.editor.is_some() {
+            self.close_page();
+            ctx.request_repaint();
+        }
         if self.cfg.nav != nav {
-            if matches!(nav, Nav::Settings | Nav::Trash) {
-                self.editor = None;
-            }
             self.cfg.nav = nav;
             self.filter = ListFilter::default();
             self.touch_cfg(ctx);
@@ -674,8 +682,14 @@ impl App {
             self.go(ctx, Nav::Calendar);
         }
         if self.editor.is_some() && ctx.input_mut(|i| i.consume_key(ctrl, Key::Enter)) {
-            self.flush();
-            self.editor = None;
+            self.close_page();
+        }
+        // Back to the task or the list the page was reached from: Alt+Left and the mouse "back" button.
+        if self.editor.is_some() && self.dialog.is_none() && self.picker.is_none() {
+            let back = ctx.input_mut(|i| i.consume_key(Modifiers::ALT, Key::ArrowLeft)) | ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Extra1));
+            if back {
+                self.page_back(ctx);
+            }
         }
         // Escape closes the top-most thing. An open dropdown or context menu gets it first.
         if !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(none, Key::Escape)) {
@@ -688,13 +702,18 @@ impl App {
                 self.dialog = None;
             } else if self.day_panel.is_some() {
                 self.day_panel = None;
+            } else if self.editor.is_some() && self.text_focused {
+                // The first Esc only leaves the text field (egui let go of it already); the next one closes the page.
+                if let Some(f) = ctx.memory(|m| m.focused()) {
+                    ctx.memory_mut(|m| m.surrender_focus(f));
+                }
             } else if self.editor.is_some() {
-                self.editor = None;
+                self.close_page();
             } else if self.drag.is_some() {
                 self.drag = None;
             }
         }
-        if !ctx.egui_wants_keyboard_input() && self.dialog.is_none() {
+        if !ctx.egui_wants_keyboard_input() && self.dialog.is_none() && self.editor.is_none() {
             if self.cfg.nav == Nav::Calendar {
                 if ctx.input_mut(|i| i.consume_key(none, Key::PageUp)) {
                     self.cal = calendar::shift_month(self.cal.0, self.cal.1, -1);
@@ -708,23 +727,6 @@ impl App {
                     self.ask_delete(&id);
                 }
             }
-        }
-    }
-
-    /// A click anywhere outside the task side panel closes it, unless the click landed in a popup (date picker,
-    /// dropdown, context menu, dialog) or opened another task. The check runs at the end of the frame, after
-    /// every widget had its chance to open a task.
-    fn close_editor_on_outside_click(&mut self, ctx: &egui::Context) {
-        let touched = std::mem::take(&mut self.editor_touched);
-        let (Some(rect), true) = (self.editor_rect, self.editor.is_some()) else { return };
-        if touched || !ctx.input(|i| i.pointer.primary_clicked()) {
-            return;
-        }
-        let Some(pos) = ctx.input(|i| i.pointer.interact_pos()) else { return };
-        let over_popup = ctx.layer_id_at(pos).is_some_and(|l| l.order != egui::Order::Background);
-        if !rect.contains(pos) && !over_popup {
-            self.editor = None;
-            self.flush();
         }
     }
 
@@ -817,6 +819,7 @@ impl eframe::App for App {
     /// feeds synthetic events to egui itself, so no OS input is needed.
     #[cfg(debug_assertions)]
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.demo_shots(ctx, raw);
         let (Some(_), Ok(spec)) = (std::env::var_os("PLANORA_DATA_DIR"), std::env::var("PLANORA_DEMO_DRAG")) else { return };
         let mut it = spec.split(':');
         let (Some(row), Some(dy)) = (it.next().and_then(|s| s.parse::<usize>().ok()), it.next().and_then(|s| s.parse::<f32>().ok())) else { return };
@@ -857,21 +860,18 @@ impl App {
             }))
             .show(ui, |ui| self.sidebar(ui, &p));
 
-        // The central area and the task side panel are laid out by hand from the space left after the sidebar.
-        // A `Panel` remembers its size by id between frames; a rect computed fresh every frame cannot go stale,
-        // so the side panel always opens at its full width and is clipped to its own rectangle.
+        // The central area is laid out by hand from the space left after the sidebar. An open task page takes all of it.
         let area = ui.available_rect_before_wrap();
-        let editor_w = if self.editor.is_some() { EDITOR_W.min((area.width() - MIN_CENTRAL_W).max(300.0)) } else { 0.0 };
-        let central_rect = Rect::from_min_max(area.min, egui::pos2(area.right() - editor_w, area.bottom()));
-        {
-            ui.painter().rect_filled(central_rect, 0.0, p.bg);
-            ui.painter().vline(central_rect.left(), central_rect.y_range(), egui::Stroke::new(1.0, p.line));
-            let inner = Rect::from_min_max(
-                central_rect.min + egui::vec2(24.0, 24.0),
-                central_rect.max - egui::vec2(24.0, 16.0),
-            );
+        ui.painter().rect_filled(area, 0.0, p.bg);
+        ui.painter().vline(area.left(), area.y_range(), egui::Stroke::new(1.0, p.line));
+        if self.editor.is_some() {
+            let mut pui = ui.new_child(egui::UiBuilder::new().id_salt("task-page").max_rect(area).layout(egui::Layout::top_down(egui::Align::Min)));
+            pui.set_clip_rect(area);
+            self.task_page(&mut pui, &p, area);
+        } else {
+            let inner = Rect::from_min_max(area.min + egui::vec2(24.0, 24.0), area.max - egui::vec2(24.0, 16.0));
             let mut cui = ui.new_child(egui::UiBuilder::new().id_salt("central").max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-            cui.set_clip_rect(central_rect);
+            cui.set_clip_rect(area);
             match self.cfg.nav.clone() {
                 Nav::Today => self.today_view(&mut cui, &p),
                 Nav::Calendar => self.calendar_view(&mut cui, &p),
@@ -880,18 +880,6 @@ impl App {
                 Nav::Trash => self.trash_view(&mut cui, &p),
                 Nav::Settings => self.settings_view(&mut cui, &p),
             }
-        }
-        if self.editor.is_some() {
-            let rect = Rect::from_min_max(egui::pos2(area.right() - editor_w, area.top()), area.max);
-            ui.painter().rect_filled(rect, 0.0, p.sidebar);
-            ui.painter().vline(rect.left(), rect.y_range(), egui::Stroke::new(1.0, p.line));
-            let inner = Rect::from_min_max(rect.min + egui::vec2(20.0, 20.0), rect.max - egui::vec2(12.0, 12.0));
-            let mut eui = ui.new_child(egui::UiBuilder::new().id_salt("editor-panel").max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-            eui.set_clip_rect(rect);
-            self.editor_panel(&mut eui, &p);
-            self.editor_rect = Some(rect);
-        } else {
-            self.editor_rect = None;
         }
 
         let modal_open = self.dialog.is_some() || self.day_panel.is_some();
@@ -903,7 +891,7 @@ impl App {
         self.picker_ui(&ctx, &p);
         self.toast_ui(&ctx, &p);
         self.drag_ghost(&ctx, &p);
-        self.close_editor_on_outside_click(&ctx);
+        self.text_focused = ctx.memory(|m| m.focused()).is_some();
         // Ensure the whole window clears the drag when the pointer is released outside any cell.
         if self.drag.is_some() && ctx.input(|i| i.pointer.any_released()) {
             self.drag = None;

@@ -9,9 +9,11 @@ A calm, local planner for tasks, projects and your calendar, for Windows and Lin
 - **Two profiles, one calendar.** *Personal* and *Work* each have an Inbox (tasks without a project) and projects. The calendar shows both, and a filter switches between All, Personal and Work.
 - **Month calendar.** Square day cells with chips for planned tasks and deadlines. Only a deadline in the past makes a task overdue (red); a past plan date is just shown muted. Done and cancelled tasks are struck through (done has a green check, cancelled a red cross), today is highlighted. Click a day for its list, click a chip to edit, drag a chip to another day to reschedule it.
 - **Today view.** Today's items, overdue items and what is coming in the next week.
-- **Tasks.** Only the title is required. Optional: description, links (with Open and Copy), status, priority, a deadline and a planned day, each with an optional exact time, a checklist (`2/5` progress), subtasks, repeat and a reminder.
+- **Tasks.** Only the title is required. Optional: a rich description (Markdown), links (with Open and Copy), status, priority, a deadline and a planned day, each with an optional exact time, a checklist (`2/5` progress), subtasks, repeat and a reminder.
 - **Projects.** Progress card (done and total count tasks and subtasks together), colour, archive. Lists have filters (status, priority and deadline as multi-select dropdowns, plus a search box), sorting (manual, deadline, priority, newest) and quick actions on every row: click the status to cycle it (Backlog, To do, In progress, Done, then back to To do; new tasks start as To do, Backlog is set from the menu or the editor), drag a row by its six-dot handle to reorder it (a task moves together with its subtasks; with a sort other than Manual the handle is dimmed), right-click to set status, priority, deadline or plan, to move, duplicate, add a subtask or delete. Deleting always asks first and moves the task to the Trash.
-- **Subtasks.** Any task can have subtasks, one level deep. A subtask is a full task: status, priority, plan and deadline with optional times, reminders, notes, links and a checklist. In a list a parent shows a chevron (collapsed by default, the choice is saved) and a progress pill such as `2/5`; open, it shows its subtasks indented under it. The task editor has a Subtasks section: add with Enter (the field keeps focus for the next one), drag to reorder, open a subtask in the same editor, with a breadcrumb back to its parent. "Make subtask of…" and "Convert to task" are in the row menu. A subtask takes its parent's profile and project and moves with it. Finishing the last subtask does not complete the parent (the editor only suggests it); completing a parent with open subtasks asks whether to complete them too. Subtasks with their own date appear in Today and the calendar next to the parent's title ("Write script · Make video"), remind like any task, and are found by search. Subtasks do not repeat.
+- **Task page.** A task opens as a full page, like in Linear, instead of a side panel: a top bar with a back button, breadcrumbs (project, parent task, title) and a menu, the title and description on the left, and the properties (status, priority, profile, project, dates with times, reminder, repeat, links, subtasks) in a column on the right. Below 860 px of width the properties move under the text. Back works with the arrow button, `Alt+←`, the mouse back button and `Esc` (the first `Esc` leaves the text field, the second closes the page); nothing closes the page by a click outside.
+- **Rich description.** A block editor that stores plain Markdown: headings, bullet, numbered and check lists (nested with `Tab`), quotes, code, bold, italic, strikethrough, links, dividers. Select text for the toolbar or use `Ctrl+B`, `Ctrl+I`, `Ctrl+Shift+X`, `Ctrl+E`, `Ctrl+K`; typing `# `, `- `, `1. `, `[] `, `> ` starts a block. Images can be pasted, dropped or added with the toolbar button; they live in `attachments/<task>/` next to `data.json` (sides above 2560 px are scaled down, files above 20 MB are refused), and pictures no longer referenced are deleted when the page closes. Click an image to select it; hover for open and delete buttons.
+- **Subtasks.** Any task can have subtasks, one level deep. A subtask is a full task: status, priority, plan and deadline with optional times, reminders, notes, links and a checklist. In a list a parent shows a chevron (collapsed by default, the choice is saved) and a progress pill such as `2/5`; open, it shows its subtasks indented under it. The task page has a Subtasks section: add with Enter (the field keeps focus for the next one), drag to reorder, open a subtask on the same page, with a breadcrumb back to its parent. "Make subtask of…" and "Convert to task" are in the row menu. A subtask takes its parent's profile and project and moves with it. Finishing the last subtask does not complete the parent (the editor only suggests it); completing a parent with open subtasks asks whether to complete them too. Subtasks with their own date appear in Today and the calendar next to the parent's title ("Write script · Make video"), remind like any task, and are found by search. Subtasks do not repeat.
 - **Delete confirmation and Trash.** Deleting a task or subtask (the trash icon, the row menu, `Delete`) asks first: the modal names the task, says how many subtasks go with it and for how many days it can be restored. Cancel is the default (`Enter`, `Esc`, a click outside); Delete is the red button. Deleted tasks move to the **Trash** in the sidebar, with their subtasks as one group, and stay for 7, 14 or 30 days (Settings, Data). The Trash lists them newest first with where they came from, when they were deleted and how long is left. Restore puts a task back in the same place with everything it had; if its project is gone it goes to the Inbox. A subtask whose parent is gone or still in the Trash comes back as a regular task. Delete permanently and Empty trash ask first. Trashed tasks are invisible everywhere else: lists, Today, the calendar, search, counts, PDF export and reminders. Deleting a project asks what to do with its tasks; "delete" moves them to the Trash.
 - **Repeats.** Daily, weekdays, weekly, monthly (the 31st becomes the last day of shorter months) or every N days, with an optional end date. Completing one occurrence does not complete the series.
 - **Reminders.** A system notification at the plan time and at the deadline time (when they have a time), or 5, 10, 15 or 30 minutes before. One per-task choice applies to both; the default is in Settings. Planora stays in the tray when you close the window, and starts minimised to the tray with the system. Reminders missed while it was off appear once in a "Missed reminders" list. Clicking a notification opens the task.
@@ -20,7 +22,7 @@ A calm, local planner for tasks, projects and your calendar, for Windows and Lin
 - **Backup.** Autosave, one automatic backup per day (the last 14 are kept), JSON export and import, and restore from the backup list in Settings.
 
 ![Project view with an expanded parent task](assets/screenshots/2.png)
-![Task editor with subtasks](assets/screenshots/3.png)
+![Task page with a rich description and subtasks](assets/screenshots/3.png)
 ![Trash](assets/screenshots/5.png)
 ![Delete confirmation](assets/screenshots/6.png)
 
@@ -33,8 +35,9 @@ A calm, local planner for tasks, projects and your calendar, for Windows and Lin
 | `Ctrl+1` / `Ctrl+2` | Today / Calendar |
 | `PageUp` / `PageDown` | Previous / next month (in the calendar) |
 | `Delete` | Delete the selected task (asks first, goes to the Trash) |
-| `Esc` | Close the editor, dialog or picker |
-| `Ctrl+Enter` | Save and close the editor |
+| `Esc` | Leave the text field, then close the task page, dialog or picker |
+| `Alt+←` / mouse back | Back (to the parent task or the list) |
+| `Ctrl+Enter` | Close the task page |
 
 ## Navigation
 
@@ -47,6 +50,7 @@ Everything is stored in `%APPDATA%\Planora\` on Windows and `~/.config/Planora/`
 | File | Content |
 |---|---|
 | `data.json` | Projects, tasks, subtasks and the Trash (versioned schema, migrated on load; an exact copy of an older file is kept in `backups/` first) |
+| `attachments\<task-id>\` | Pictures pasted into task descriptions |
 | `config.json` | Settings, window position, last view and filter |
 | `state.json` | The last moment reminders were checked |
 | `backups\data-YYYY-MM-DD.json` | One automatic backup per day, the last 14 are kept |

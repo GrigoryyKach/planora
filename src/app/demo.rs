@@ -1,0 +1,64 @@
+//! Debug builds only, and only with `PLANORA_DATA_DIR` (a throwaway folder): `PLANORA_SHOT=<file.png>` opens the app
+//! the way the other `PLANORA_*` variables ask, takes a screenshot of its own window through egui and quits. No
+//! operating-system input is involved, so nothing can reach another program.
+//!
+//! * `PLANORA_SIZE=900x600`: the window size (the usual minimum is lifted).
+//! * `PLANORA_OPEN=<task title>`: opens the task page.
+//! * `PLANORA_NAV=<project name>`: shows a project list.
+//! * `PLANORA_FOCUS_DESC=1`: puts the cursor in the description (the format bar shows).
+//! * `PLANORA_SCROLL=<px>`: scrolls the page text down.
+
+use super::*;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+static FRAME: AtomicU32 = AtomicU32::new(0);
+static SAVED: AtomicBool = AtomicBool::new(false);
+
+impl App {
+    pub(super) fn demo_shots(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let (Some(_), Ok(out)) = (std::env::var_os("PLANORA_DATA_DIR"), std::env::var("PLANORA_SHOT")) else { return };
+        let f = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
+        ctx.request_repaint();
+        if f == 2 {
+            if let Some((w, h)) = std::env::var("PLANORA_SIZE").ok().and_then(|s| s.split_once('x').map(|(a, b)| (a.parse::<f32>().ok(), b.parse::<f32>().ok()))).and_then(|(a, b)| a.zip(b)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(300.0, 300.0)));
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(w, h)));
+            }
+        }
+        if f == 12 {
+            if let Ok(name) = std::env::var("PLANORA_NAV") {
+                if let Some(id) = self.data.projects.iter().find(|p| p.name == name).map(|p| p.id.clone()) {
+                    self.cfg.nav = Nav::Project(id);
+                }
+            }
+            if let Ok(title) = std::env::var("PLANORA_OPEN") {
+                if let Some(id) = self.data.tasks.iter().find(|t| t.title == title).map(|t| t.id.clone()) {
+                    self.open_editor(&id);
+                }
+            }
+        }
+        if f == 20 && std::env::var_os("PLANORA_FOCUS_DESC").is_some() {
+            if let Some(pg) = &mut self.editor {
+                pg.focus_description();
+            }
+        }
+        if f == 45 {
+            let path = out.clone();
+            let ctx2 = ctx.clone();
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |image| {
+                let mut rgba = Vec::with_capacity(image.pixels.len() * 4);
+                for p in &image.pixels {
+                    rgba.extend_from_slice(&p.to_srgba_unmultiplied());
+                }
+                let _ = image::save_buffer(&path, &rgba, image.size[0] as u32, image.size[1] as u32, image::ColorType::Rgba8);
+                SAVED.store(true, Ordering::Relaxed);
+                ctx2.request_repaint();
+            })));
+        }
+        if SAVED.load(Ordering::Relaxed) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.quitting = true;
+        }
+        let _ = raw;
+    }
+}

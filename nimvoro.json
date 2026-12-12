@@ -22,6 +22,10 @@
       "text": "Progress cards, filters by status, priority and deadline, sorting, and a Backlog status, drag-to-reorder handles, progress that counts subtasks, and quick actions on every row: cycle the status, set dates, move or duplicate."
     },
     {
+      "title": "Task page and rich notes",
+      "text": "A task opens as a full page with its properties in a side column. Write the description as formatted text: headings, lists, checkboxes, bold, code and links, plus pictures pasted or dropped into the text. Stored as plain Markdown."
+    },
+    {
       "title": "Subtasks",
       "text": "Break a task into subtasks, each a full task with its own dates, reminders, notes and checklist. A parent shows a 2/5 progress pill and collapses; drag to reorder, make or unmake a subtask from the menu."
     },
@@ -94,6 +98,10 @@
           "text": "Карточки с прогрессом, фильтры по статусу, приоритету и дедлайну, сортировка статус «Бэклог», перетаскивание строк за ручку, прогресс с учётом подзадач и быстрые действия в каждой строке: смена статуса, даты, перенос, дубликат."
         },
         {
+          "title": "Страница задачи и заметки с форматированием",
+          "text": "Задача открывается на отдельной странице, а её свойства стоят в колонке справа. Описание пишется с форматированием: заголовки, списки, чекбоксы, жирный шрифт, код и ссылки, а ещё картинки, которые можно вставить или перетащить в текст. Хранится как обычный Markdown."
+        },
+        {
           "title": "Подзадачи",
           "text": "Разбейте задачу на подзадачи: каждая полноценная задача со своими датами, напоминаниями, заметками и чек-листом. У родителя есть счётчик 2/5 и сворачивание; порядок меняется перетаскиванием, превратить задачу в подзадачу и обратно можно из меню."
         },
@@ -141,6 +149,10 @@
         {
           "title": "Проєкти та списки",
           "text": "Картки з прогресом, фільтри за статусом, пріоритетом і дедлайном, сортування статус «Беклог», перетягування рядків за ручку, прогрес з урахуванням підзадач та швидкі дії в кожному рядку: зміна статусу, дати, перенесення, дублікат."
+        },
+        {
+          "title": "Сторінка завдання і нотатки з форматуванням",
+          "text": "Завдання відкривається на окремій сторінці, а його властивості стоять у колонці праворуч. Опис пишеться з форматуванням: заголовки, списки, чекбокси, жирний шрифт, код і посилання, а ще картинки, які можна вставити або перетягнути в текст. Зберігається як звичайний Markdown."
         },
         {
           "title": "Підзавдання",
