@@ -34,6 +34,7 @@ mod list_view;
 mod overlays;
 mod settings_view;
 mod sidebar;
+mod activity;
 mod task_page;
 mod task_props;
 mod today_view;
@@ -430,6 +431,7 @@ impl App {
             copy.updated = now;
             copy.completed_at = None;
             copy.status = Status::Todo;
+            copy.status_log.clear();
             copy.done_dates.clear();
             for c in &mut copy.checklist {
                 c.done = false;

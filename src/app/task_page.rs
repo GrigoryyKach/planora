@@ -37,6 +37,8 @@ pub struct Page {
     pub focus_sub: bool,
     /// The last title that was not empty: an empty title is replaced by it when the page is left.
     last_title: String,
+    /// The whole Activity history is shown (not just the latest entries).
+    pub(super) log_open: bool,
     rich: Option<RichEditor>,
 }
 
@@ -54,6 +56,7 @@ impl Page {
             focus_title: true,
             focus_sub: false,
             last_title: String::new(),
+            log_open: false,
             rich: None,
         }
     }
@@ -435,14 +438,9 @@ impl App {
             commit_check(&mut task.checklist, &mut pg.new_check);
         }
 
+        ui.add_space(28.0);
+        self.activity(ui, p, pg, task, w);
         ui.add_space(24.0);
-        theme::hint(
-            ui,
-            &t.created_updated
-                .replace("{c}", &format!("{} {}", crate::fmt::date_full(self.lang, task.created.date()), crate::fmt::time_text(task.created.time(), self.h24())))
-                .replace("{u}", &format!("{} {}", crate::fmt::date_full(self.lang, task.updated.date()), crate::fmt::time_text(task.updated.time(), self.h24()))),
-            p,
-        );
     }
 
     // ───────────────────────── opening, history, closing ─────────────────────────

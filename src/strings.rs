@@ -163,7 +163,12 @@ strings! {
         bad_url: "This is not a valid web address", "Это не похоже на веб-адрес", "Це не схоже на вебадресу";
         checklist: "Checklist", "Чек-лист", "Чекліст";
         add_item_hint: "Add a checklist item", "Добавить пункт", "Додати пункт";
-        created_updated: "Created {c} · Updated {u}", "Создана {c} · Изменена {u}", "Створено {c} · Змінено {u}";
+        activity: "Activity", "Активность", "Активність";
+        activity_created: "Created", "Создана", "Створено";
+        activity_from: "Status changed from", "Статус изменён с", "Статус змінено з";
+        activity_to: "to", "на", "на";
+        activity_occurrence: "Completed occurrence for {d}", "Выполнено (повтор) за {d}", "Виконано (повтор) за {d}";
+        show_earlier: "Show {n} earlier", "Показать ещё {n} ранее", "Показати ще {n} раніше";
 
         // Task page
         back: "Back", "Назад", "Назад";

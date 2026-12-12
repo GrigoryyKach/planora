@@ -102,6 +102,18 @@ def swatch_png(width=1200, height=420):
 os.makedirs(os.path.join(folder, "attachments", copy["id"]), exist_ok=True)
 with open(os.path.join(folder, "attachments", copy["id"], "palette.png"), "wb") as f:
     f.write(swatch_png())
+def ago(days, hour, minute):
+    return (dt.datetime.combine(today - dt.timedelta(days=days), dt.time(hour, minute))).isoformat()
+
+
+copy["created"] = ago(9, 10, 5)
+copy["status_log"] = [
+    {"at": ago(8, 9, 12), "from": "todo", "to": "in_progress"},
+    {"at": ago(5, 17, 40), "from": "in_progress", "to": "done"},
+    {"at": ago(1, 14, 32), "from": "done", "to": "in_progress"},
+    {"at": ago(0, 8, 15), "from": "in_progress", "to": "backlog"},
+    {"at": ago(0, 9, 2), "from": "backlog", "to": "in_progress"},
+]
 copy["description"] = f"""## Goal
 Hero, features and pricing. Keep it **short** and *concrete*, in `plain words`. Brand notes live in the [style guide](https://example.com/style).
 

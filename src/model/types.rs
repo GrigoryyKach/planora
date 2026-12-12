@@ -172,6 +172,17 @@ pub struct Project {
     pub created: NaiveDateTime,
 }
 
+/// One step of a task's status history. `occurrence` is set for a completed occurrence of a repeating task
+/// (the status itself did not change, so `from == to`).
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct StatusChange {
+    pub at: NaiveDateTime,
+    pub from: Status,
+    pub to: Status,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub occurrence: Option<NaiveDate>,
+}
+
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 pub struct Task {
     pub id: Id,
@@ -215,6 +226,9 @@ pub struct Task {
     pub updated: NaiveDateTime,
     #[serde(default)]
     pub completed_at: Option<NaiveDateTime>,
+    /// Status history, oldest first. Only real status changes and completed occurrences are recorded.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub status_log: Vec<StatusChange>,
 }
 
 impl Task {
@@ -240,7 +254,24 @@ impl Task {
             created: now,
             updated: now,
             completed_at: None,
+            status_log: Vec::new(),
         }
+    }
+
+    /// The one place that changes `status`: records the change (only when the status really differs) and keeps
+    /// `completed_at` and `updated` consistent.
+    pub fn set_status(&mut self, to: Status, now: NaiveDateTime) {
+        if self.status != to {
+            self.status_log.push(StatusChange { at: now, from: self.status, to, occurrence: None });
+        }
+        self.status = to;
+        self.completed_at = if to == Status::Done { Some(now) } else { None };
+        self.updated = now;
+    }
+
+    /// Records that one occurrence of a repeating task was completed.
+    pub fn log_occurrence(&mut self, occ: NaiveDate, now: NaiveDateTime) {
+        self.status_log.push(StatusChange { at: now, from: self.status, to: self.status, occurrence: Some(occ) });
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -321,5 +352,84 @@ impl Data {
     }
     pub fn project(&self, id: &str) -> Option<&Project> {
         self.projects.iter().find(|p| p.id == id)
+    }
+}
+
+#[cfg(test)]
+mod status_log_tests {
+    use super::*;
+    use crate::model::calendar::toggle_done;
+    use crate::model::Data;
+
+    fn at(d: u32, h: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 11, d).unwrap().and_hms_opt(h, 0, 0).unwrap()
+    }
+
+    #[test]
+    fn a_status_change_is_recorded_with_both_ends() {
+        let mut t = Task::new(Profile::Work, "x", at(1, 9));
+        assert!(t.status_log.is_empty());
+        t.set_status(Status::InProgress, at(2, 9));
+        t.set_status(Status::Done, at(3, 9));
+        t.set_status(Status::InProgress, at(4, 9));
+        let log: Vec<_> = t.status_log.iter().map(|c| (c.from, c.to)).collect();
+        assert_eq!(log, [(Status::Todo, Status::InProgress), (Status::InProgress, Status::Done), (Status::Done, Status::InProgress)]);
+        assert_eq!(t.completed_at, None);
+        assert_eq!(t.updated, at(4, 9));
+    }
+
+    #[test]
+    fn the_same_status_records_nothing() {
+        let mut t = Task::new(Profile::Work, "x", at(1, 9));
+        t.set_status(Status::Todo, at(2, 9));
+        assert!(t.status_log.is_empty());
+        t.set_status(Status::Done, at(3, 9));
+        t.set_status(Status::Done, at(4, 9));
+        assert_eq!(t.status_log.len(), 1);
+        assert_eq!(t.completed_at, Some(at(4, 9)));
+    }
+
+    #[test]
+    fn toggling_done_records_and_a_repeat_records_the_occurrence() {
+        let mut t = Task::new(Profile::Work, "x", at(1, 9));
+        toggle_done(&mut t, None, at(2, 9));
+        toggle_done(&mut t, None, at(3, 9));
+        assert_eq!(t.status_log.len(), 2);
+        let mut r = Task::new(Profile::Work, "r", at(1, 9));
+        r.scheduled = NaiveDate::from_ymd_opt(2026, 11, 9);
+        r.recurrence = Some(Recurrence { kind: RecKind::Weekly, interval: 1, until: None });
+        let occ = NaiveDate::from_ymd_opt(2026, 11, 9);
+        toggle_done(&mut r, occ, at(9, 10));
+        assert_eq!(r.status, Status::Todo);
+        assert_eq!(r.status_log.len(), 1);
+        assert_eq!(r.status_log[0].occurrence, occ);
+        toggle_done(&mut r, occ, at(9, 11)); // un-marking adds nothing
+        assert_eq!(r.status_log.len(), 1);
+    }
+
+    #[test]
+    fn old_json_reads_and_an_empty_log_is_not_written() {
+        let mut t = Task::new(Profile::Work, "x", at(1, 9));
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(!json.contains("status_log"));
+        let back: Task = serde_json::from_str(&json).unwrap();
+        assert!(back.status_log.is_empty());
+        t.set_status(Status::Done, at(2, 9));
+        let json = serde_json::to_string(&t).unwrap();
+        assert!(json.contains("status_log") && !json.contains("occurrence"));
+        assert_eq!(serde_json::from_str::<Task>(&json).unwrap().status_log, t.status_log);
+    }
+
+    #[test]
+    fn the_history_survives_the_trash() {
+        let mut d = Data::default();
+        let mut t = Task::new(Profile::Work, "x", at(1, 9));
+        t.set_status(Status::Done, at(2, 9));
+        let id = t.id.clone();
+        d.tasks.push(t);
+        d.trash_task(&id, at(3, 9));
+        let entry = d.trash[0].id.clone();
+        d.restore_from_trash(&entry).unwrap();
+        assert_eq!(d.task(&id).unwrap().status_log.len(), 1);
     }
 }

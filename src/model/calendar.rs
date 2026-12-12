@@ -174,22 +174,19 @@ pub fn toggle_done(task: &mut Task, occ: Option<NaiveDate>, now: NaiveDateTime) 
             task.done_dates.remove(pos);
         } else {
             task.done_dates.push(o);
+            task.log_occurrence(o, now);
         }
+        task.updated = now;
     } else if task.status == Status::Done {
-        task.status = Status::Todo;
-        task.completed_at = None;
+        task.set_status(Status::Todo, now);
     } else {
-        task.status = Status::Done;
-        task.completed_at = Some(now);
+        task.set_status(Status::Done, now);
     }
-    task.updated = now;
 }
 
 /// Sets the status keeping `completed_at` consistent.
 pub fn set_status(task: &mut Task, status: Status, now: NaiveDateTime) {
-    task.status = status;
-    task.completed_at = if status == Status::Done { Some(now) } else { None };
-    task.updated = now;
+    task.set_status(status, now);
 }
 
 /// Drag and drop in the calendar: moves the scheduled day or the deadline by the distance between days.
