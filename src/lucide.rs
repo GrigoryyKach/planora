@@ -179,6 +179,7 @@ icons! {
     TextQuote = 0xE49E, "text-quote";
     Image = 0xE0F6, "image";
     SquareCheck = 0xE559, "square-check";
+    Sparkle = 0xE47E, "sparkle";
 }
 
 impl Icon {

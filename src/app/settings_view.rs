@@ -268,7 +268,8 @@ impl App {
             // ── About
             group(ui, p, t.about, |ui| {
                 ui.horizontal(|ui| {
-                    theme::mark(ui, 32.0, widgets::mark_glyph, p);
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::hover());
+                    widgets::mark_glyph(ui.painter(), rect.center(), p);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 2.0;
                         ui.label(RichText::new("Planora").font(theme::medium(15.0)).color(p.text));

@@ -84,7 +84,7 @@ impl App {
         let mut toggle = false;
         if collapsed {
             let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-            widgets::mark_glyph(ui.painter(), row.center(), p.accent);
+            widgets::mark_glyph(ui.painter(), row.center(), p);
             if resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(t.expand_sidebar).clicked() {
                 toggle = true;
             }
@@ -92,7 +92,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let (mark, _) = ui.allocate_exact_size(vec2(28.0, 36.0), Sense::hover());
-                widgets::mark_glyph(ui.painter(), mark.center(), p.accent);
+                widgets::mark_glyph(ui.painter(), mark.center(), p);
                 ui.label(RichText::new("Planora").font(theme::medium(18.0)).color(p.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if widgets::icon_button(ui, Icon::ChevronLeft, 28.0, p).on_hover_text(t.collapse_sidebar).clicked() {

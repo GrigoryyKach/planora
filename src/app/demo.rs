@@ -6,6 +6,7 @@
 //! * `PLANORA_OPEN=<task title>`: opens the task page.
 //! * `PLANORA_NAV=<project name>`: shows a project list.
 //! * `PLANORA_FOCUS_DESC=1`: puts the cursor in the description (the format bar shows).
+//! * `PLANORA_ZOOM=1.25`: interface scale on top of the system one (to check 125 / 150 %).
 //! * `PLANORA_SCROLL=<px>`: scrolls the page text down.
 
 use super::*;
@@ -19,6 +20,11 @@ impl App {
         let (Some(_), Ok(out)) = (std::env::var_os("PLANORA_DATA_DIR"), std::env::var("PLANORA_SHOT")) else { return };
         let f = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
         ctx.request_repaint();
+        if f == 1 {
+            if let Some(z) = std::env::var("PLANORA_ZOOM").ok().and_then(|z| z.parse().ok()) {
+                ctx.set_zoom_factor(z);
+            }
+        }
         if f == 2 {
             if let Some((w, h)) = std::env::var("PLANORA_SIZE").ok().and_then(|s| s.split_once('x').map(|(a, b)| (a.parse::<f32>().ok(), b.parse::<f32>().ok()))).and_then(|(a, b)| a.zip(b)) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::vec2(300.0, 300.0)));

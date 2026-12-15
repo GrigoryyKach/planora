@@ -93,7 +93,7 @@ impl App {
             let mut parts: Vec<(String, bool)> = Vec::new();
             match step {
                 Step::Created(_) => {
-                    widgets::icon(ui.painter(), Icon::Plus, c, 15.0, p.muted);
+                    widgets::icon(ui.painter(), Icon::Sparkle, c, 15.0, p.muted);
                     parts.push((t.activity_created.to_string(), false));
                 }
                 Step::Change(ch) => match ch.occurrence {

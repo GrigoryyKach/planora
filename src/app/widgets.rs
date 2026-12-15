@@ -140,15 +140,23 @@ pub fn input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response
     )
 }
 
-/// The Planora mark: a month page with a ring on the day, in the accent colour. Flat, no tile.
-pub fn mark_glyph(painter: &Painter, c: Pos2, col: Color32) {
-    let st = Stroke::new(1.5, col);
-    let r = Rect::from_center_size(c + vec2(0.0, 1.0), vec2(20.0, 18.0));
-    painter.rect_stroke(r, 4.0, st, StrokeKind::Inside);
-    painter.line_segment([pos2(r.left(), r.top() + 5.5), pos2(r.right(), r.top() + 5.5)], st);
-    painter.line_segment([pos2(r.left() + 5.5, r.top() - 2.5), pos2(r.left() + 5.5, r.top() + 1.5)], st);
-    painter.line_segment([pos2(r.right() - 5.5, r.top() - 2.5), pos2(r.right() - 5.5, r.top() + 1.5)], st);
-    painter.circle_stroke(r.center() + vec2(0.0, 3.0), 3.2, st);
+/// The Planora mark: the app icon's shapes (assets/icon.png, measured on the 512 px master) scaled to ~24 px, without
+/// the dark tile. Calendar, rings and header in the accent, the corner ring in the text colour.
+pub fn mark_glyph(painter: &Painter, c: Pos2, p: &Pal) {
+    const S: f32 = 0.07;
+    let m = |x: f32, y: f32| c + vec2(x - 256.0, y - 245.5) * S;
+    let w = 36.0 * S;
+    let st = Stroke::new(w, p.accent);
+    painter.rect_stroke(Rect::from_min_max(m(112.0, 131.0), m(400.0, 400.0)), 46.0 * S, st, StrokeKind::Middle);
+    painter.line_segment([m(130.0, 220.0), m(382.0, 220.0)], st);
+    for x in [193.0, 319.0] {
+        painter.rect_filled(Rect::from_min_max(m(x - 18.0, 73.0), m(x + 18.0, 179.0)), w / 2.0, p.accent);
+    }
+    // Optical correction: the icon's ring (r 59.5 at 302.5,309.5) leaves ~1 px to the calendar line at 24 px, which
+    // antialiasing eats. Slightly smaller and nudged up-left keeps >= 1.5 px of gap; the hole stays readable.
+    let ring = m(297.0, 303.0);
+    painter.circle_filled(ring, 52.0 * S, p.bg);
+    painter.circle_stroke(ring, 38.0 * S, Stroke::new(28.0 * S, p.text));
 }
 
 // ───────────────────────── buttons with unique ids ─────────────────────────
