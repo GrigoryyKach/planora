@@ -80,7 +80,7 @@ impl App {
         let mut action = None;
         // The time column exists only in a list that has times, so untimed lists do not show an empty gap.
         let has_time = items.iter().any(|i| i.time.is_some());
-        for (i, item) in items.iter().enumerate() {
+        for item in items {
             let Some(task) = self.data.task(&item.task_id) else { continue };
             let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
             let t = theme::fade(ui, resp.id.with("hover"), resp.hovered());
@@ -89,7 +89,7 @@ impl App {
             ui.painter().rect_filled(egui::Rect::from_min_size(rect.min + vec2(0.0, 8.0), vec2(3.0, rect.height() - 16.0)), 2.0, pc);
 
             let sr = egui::Rect::from_center_size(pos2(rect.left() + 28.0, rect.center().y), vec2(28.0, 28.0));
-            let sresp = ui.interact(sr, ui.scope_id().with(("irow-status", i, &item.task_id)), Sense::click());
+            let sresp = ui.interact(sr, resp.id.with("status"), Sense::click());
             if sresp.hovered() {
                 ui.painter().circle_filled(sr.center(), 14.0, p.raised_hi);
             }

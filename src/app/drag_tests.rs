@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::config::SortMode;
-use crate::model::{Profile, Task};
+use crate::lucide::Icon;
+use crate::model::{Profile, RecKind, Recurrence, Task};
 use eframe::egui::{pos2, vec2, Event, PointerButton, Pos2, RawInput};
 use std::path::Path;
 
@@ -539,4 +540,40 @@ fn leaving_the_page_deletes_pictures_nothing_refers_to() {
     h.app.close_page();
     assert!(folder.join("keep.png").exists());
     assert!(!folder.join("loose.png").exists());
+}
+
+/// Centres of the "to do" status circles on screen, top to bottom (one frame, so the screen is as it is now).
+fn todo_circles(h: &mut H) -> Vec<Pos2> {
+    let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, h.size)), time: Some(h.t), ..Default::default() };
+    h.t += 0.05;
+    let app = &mut h.app;
+    let out = h.ctx.run_ui(raw, |ui| app.draw(ui));
+    let glyph = Icon::Circle.glyph().to_string();
+    let mut v: Vec<Pos2> = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::epaint::Shape::Text(t) if t.galley.text() == glyph => Some(t.pos + t.galley.rect.center().to_vec2()),
+            _ => None,
+        })
+        .collect();
+    v.sort_by(|a, b| a.y.total_cmp(&b.y));
+    v
+}
+
+#[test]
+fn a_recurring_task_in_today_and_coming_up_keeps_its_circles_apart() {
+    let mut d = project_data();
+    let id = task(&mut d, "Stand-up");
+    let t = d.task_mut(&id).unwrap();
+    t.scheduled = Some(Local::now().date_naive());
+    t.recurrence = Some(Recurrence { kind: RecKind::Daily, interval: 1, until: None });
+    let mut h = H::new(d, |c| c.nav = Nav::Today);
+    let today = h.app.today;
+    let circles = todo_circles(&mut h);
+    assert!(circles.len() >= 2, "today row and the first coming-up row");
+    // The second circle belongs to tomorrow's row, which is also the first row of its list.
+    h.press(circles[1]);
+    h.release(circles[1]);
+    assert_eq!(h.app.data.task(&id).unwrap().done_dates, [today + chrono::Duration::days(1)]);
 }
