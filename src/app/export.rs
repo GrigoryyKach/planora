@@ -116,7 +116,7 @@ impl App {
         let doc = pdf::Doc {
             title: t.pdf_report.to_string(),
             subtitle: format!("{period} \u{b7} {profile}"),
-            generated: t.pdf_generated.replace("{d}", &fmt::date_long_year(self.lang, self.today)),
+            generated: t.pdf_generated.replace("{d}", &fmt::date_words(self.lang, self.today)),
             total: t.pdf_completed.replace("{n}", &total.to_string()),
             total_note: if subs > 0 { i18n::plural(self.lang, subs, &t.pdf_subs_plural) } else { String::new() },
             summary,

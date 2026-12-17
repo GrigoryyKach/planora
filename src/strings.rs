@@ -220,7 +220,7 @@ strings! {
         pdf_week: "Week: {r}", "Неделя: {r}", "Тиждень: {r}";
         pdf_report: "Work report", "Отчёт о проделанной работе", "Звіт про виконану роботу";
         pdf_report_file: "Report", "Отчёт", "Звіт";
-        pdf_generated: "Generated on {d}", "Отчёт сформирован: {d}", "Звіт сформовано: {d}";
+        pdf_generated: "Generated on {d}", "Сформирован {d}", "Сформовано {d}";
         pdf_completed: "Completed tasks: {n}", "Выполнено задач: {n}", "Виконано завдань: {n}";
         pdf_parent: "(parent task)", "(основная задача)", "(основне завдання)";
         pdf_continued: "(continued)", "(продолжение)", "(продовження)";

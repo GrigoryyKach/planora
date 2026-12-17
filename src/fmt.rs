@@ -75,6 +75,16 @@ pub fn date_long(lang: Lang, d: NaiveDate) -> String {
     }
 }
 
+/// "December 17, 2026" / "17 декабря 2026" / "17 грудня 2026" (no weekday).
+pub fn date_words(lang: Lang, d: NaiveDate) -> String {
+    let i = d.month0() as usize;
+    match lang {
+        Lang::En => format!("{} {}, {}", MONTHS_EN[i], d.day(), d.year()),
+        Lang::Ru => format!("{} {} {}", d.day(), MONTHS_RU_GEN[i], d.year()),
+        Lang::Uk => format!("{} {} {}", d.day(), MONTHS_UK_GEN[i], d.year()),
+    }
+}
+
 /// "Monday, December 14, 2026" / "понедельник, 14 декабря 2026".
 pub fn date_long_year(lang: Lang, d: NaiveDate) -> String {
     let sep = if lang == Lang::En { "," } else { "" };
