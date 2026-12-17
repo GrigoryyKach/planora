@@ -75,6 +75,23 @@ pub fn date_long(lang: Lang, d: NaiveDate) -> String {
     }
 }
 
+/// "Monday, December 14, 2026" / "понедельник, 14 декабря 2026".
+pub fn date_long_year(lang: Lang, d: NaiveDate) -> String {
+    let sep = if lang == Lang::En { "," } else { "" };
+    format!("{}{sep} {}", date_long(lang, d), d.year())
+}
+
+/// "Dec 14, 2026" (English has the comma that `date_full` lacks) / "14 дек 2026".
+pub fn date_with_year(lang: Lang, d: NaiveDate) -> String {
+    if lang == Lang::En { format!("{}, {}", date_short(lang, d), d.year()) } else { date_full(lang, d) }
+}
+
+/// "Dec 14 – Dec 20, 2026"; both years when they differ.
+pub fn range_text(lang: Lang, from: NaiveDate, to: NaiveDate) -> String {
+    let start = if from.year() == to.year() { date_short(lang, from) } else { date_with_year(lang, from) };
+    format!("{start} – {}", date_with_year(lang, to))
+}
+
 /// `14:30`, or `2:30 PM` for the 12-hour clock.
 pub fn time_text(t: NaiveTime, h24: bool) -> String {
     if h24 {

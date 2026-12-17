@@ -577,3 +577,196 @@ fn a_recurring_task_in_today_and_coming_up_keeps_its_circles_apart() {
     h.release(circles[1]);
     assert_eq!(h.app.data.task(&id).unwrap().done_dates, [today + chrono::Duration::days(1)]);
 }
+
+// ───────────────────────── Export PDF modal ─────────────────────────
+
+fn day(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+impl H {
+    /// Centre of a widget recorded with `widgets::rec`, if it was drawn last frame.
+    fn seen(&self, name: &str) -> Option<Pos2> {
+        // Only what the last pass drew (older records are stale).
+        let last = self.ctx.cumulative_pass_nr();
+        self.ctx.data(|d| d.get_temp::<(Rect, u64)>(egui::Id::unique(("test-rect", name.to_string())))).filter(|(_, n)| *n + 1 >= last).map(|(r, _)| r.center())
+    }
+    fn click_on(&mut self, name: &str) {
+        let pos = self.seen(name).unwrap_or_else(|| panic!("no widget {name}"));
+        self.press(pos);
+        self.release(pos);
+        self.frames(2);
+    }
+    fn export(&self) -> (Option<super::export::ExportMode>, NaiveDate, NaiveDate, bool) {
+        match &self.app.dialog {
+            Some(Dialog::ExportPdf { mode, from, to, empty, .. }) => (Some(*mode), *from, *to, *empty),
+            _ => (None, day(2000, 1, 1), day(2000, 1, 1), false),
+        }
+    }
+}
+
+fn export_data() -> Data {
+    let mut d = project_data();
+    for (title, plan, dl) in [
+        ("Plan14", Some(day(2026, 12, 14)), None),
+        ("Both", Some(day(2026, 12, 15)), Some(day(2026, 12, 18))),
+        ("Late", None, Some(day(2026, 12, 30))),
+        ("Old", Some(day(2016, 3, 3)), None),
+        ("NoDates", None, None),
+    ] {
+        let id = task(&mut d, title);
+        let t = d.tasks.iter_mut().find(|t| t.id == id).unwrap();
+        t.scheduled = plan;
+        t.deadline = dl;
+    }
+    // An Inbox task of the same profile in the same week: only the Inbox export has it.
+    let mut t = Task::new(Profile::Work, "InboxTask", now());
+    t.scheduled = Some(day(2026, 12, 16));
+    d.tasks.push(t);
+    d
+}
+
+fn export_harness(nav: Nav) -> H {
+    let mut h = H::new(export_data(), |c| c.nav = nav);
+    h.app.today = day(2026, 12, 17);
+    h.frames(2);
+    h
+}
+
+#[test]
+fn header_button_opens_the_modal_without_a_file_dialog() {
+    let mut h = export_harness(Nav::Project(PID.into()));
+    assert!(h.app.dialog.is_none());
+    h.click_on("export-pdf-header");
+    let (mode, from, to, empty) = h.export();
+    assert_eq!(mode, Some(super::export::ExportMode::Week), "This week is the default");
+    assert_eq!((from, to, empty), (day(2026, 12, 1), day(2026, 12, 31), false));
+    // The modal is on screen: every option row and both footer buttons were drawn.
+    for n in ["export-opt-week", "export-opt-month", "export-opt-range", "export-opt-whole", "footer-primary-Export", "footer-secondary-Cancel"] {
+        assert!(h.seen(n).is_some(), "{n} missing");
+    }
+}
+
+#[test]
+fn each_option_row_selects_only_itself() {
+    use super::export::ExportMode::*;
+    let mut h = export_harness(Nav::Project(PID.into()));
+    h.click_on("export-pdf-header");
+    for (name, want) in [("month", Month), ("range", Range), ("whole", Whole), ("week", Week), ("range", Range), ("month", Month)] {
+        h.click_on(&format!("export-opt-{name}"));
+        assert_eq!(h.export().0, Some(want), "after clicking {name}");
+    }
+    // The From / To fields exist only while "Date range" is selected.
+    assert!(h.seen("export-from").is_none());
+    h.click_on("export-opt-range");
+    assert!(h.seen("export-from").is_some() && h.seen("export-to").is_some());
+}
+
+#[test]
+fn whole_project_row_is_only_on_a_list() {
+    let mut h = export_harness(Nav::Today);
+    h.click_on("export-pdf-header");
+    assert!(h.export().0.is_some());
+    assert!(h.seen("export-opt-week").is_some() && h.seen("export-opt-range").is_some());
+    assert!(h.seen("export-opt-whole").is_none());
+}
+
+#[test]
+fn from_and_to_open_the_popup_with_their_target_and_arrows_change_their_own_value() {
+    let mut h = export_harness(Nav::Project(PID.into()));
+    h.click_on("export-pdf-header");
+    h.click_on("export-opt-range");
+    h.click_on("export-from");
+    assert_eq!(h.app.picker.as_ref().map(|p| p.target.clone()), Some(DateTarget::ExportFrom));
+    // The popup shows no Clear for a range end; arrows: month only moves the month, year only the year.
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2026, 12));
+    h.click_on("pk-month-prev");
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2026, 11));
+    h.click_on("pk-year-prev");
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2025, 11));
+    h.click_on("pk-year-next");
+    h.click_on("pk-year-next");
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2027, 11));
+    h.click_on("pk-month-next");
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2027, 12));
+    assert!(h.app.dialog.is_some(), "the arrows must not close the modal");
+    // Ten years back is ten clicks.
+    for _ in 0..11 {
+        h.click_on("pk-year-prev");
+    }
+    assert_eq!(h.app.picker.as_ref().unwrap().month, (2016, 12));
+    // A day sets From and keeps the modal open; To follows only when From would pass it.
+    h.click_on("pk-day-2016-12-10");
+    assert!(h.app.picker.is_none());
+    assert_eq!(h.export(), (Some(super::export::ExportMode::Range), day(2016, 12, 10), day(2026, 12, 31), false));
+    h.click_on("export-to");
+    assert_eq!(h.app.picker.as_ref().map(|p| p.target.clone()), Some(DateTarget::ExportTo));
+    for _ in 0..11 {
+        h.click_on("pk-year-prev");
+    }
+    h.click_on("pk-day-2015-12-20");
+    assert_eq!(h.export(), (Some(super::export::ExportMode::Range), day(2015, 12, 20), day(2015, 12, 20), false));
+    h.click_on("export-from");
+    h.click_on("pk-year-next");
+    h.click_on("pk-day-2016-12-05");
+    assert_eq!(h.export(), (Some(super::export::ExportMode::Range), day(2016, 12, 5), day(2016, 12, 5), false));
+}
+
+#[test]
+fn cancel_closes_and_an_empty_period_keeps_the_modal_open() {
+    let mut h = export_harness(Nav::Project(PID.into()));
+    h.click_on("export-pdf-header");
+    h.click_on("footer-secondary-Cancel");
+    assert!(h.app.dialog.is_none());
+    // A period without any dated task: no file dialog, the modal stays and says so.
+    h.click_on("export-pdf-header");
+    h.click_on("export-opt-range");
+    h.click_on("export-from");
+    for _ in 0..11 {
+        h.click_on("pk-year-prev");
+    }
+    h.click_on("pk-day-2015-12-20");
+    h.click_on("export-to");
+    for _ in 0..11 {
+        h.click_on("pk-year-prev");
+    }
+    h.click_on("pk-day-2015-12-25");
+    h.click_on("footer-primary-Export");
+    assert_eq!(h.export().0, Some(super::export::ExportMode::Range));
+    assert!(h.export().3, "the empty-period line must show");
+    assert!(!matches!(h.app.dialog, Some(Dialog::PdfSaved(_))));
+    // Changing the selection clears the line.
+    h.click_on("export-opt-month");
+    assert!(!h.export().3);
+}
+
+fn titles(doc: &crate::pdf::Doc) -> Vec<String> {
+    doc.rows.iter().map(|r| if r.heading { format!("# {}", r.title) } else { r.title.clone() }).collect()
+}
+
+#[test]
+fn period_document_is_grouped_by_day_and_limited_to_the_context() {
+    let h = export_harness(Nav::Project(PID.into()));
+    let week = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Project(PID.into())), from: day(2026, 12, 14), to: day(2026, 12, 20), mode: super::export::ExportMode::Week };
+    let (doc, file) = h.app.pdf_doc(&week);
+    assert_eq!(
+        titles(&doc),
+        ["# Monday, December 14, 2026", "Plan14", "# Tuesday, December 15, 2026", "Both", "# Friday, December 18, 2026", "Both (deadline)"]
+    );
+    assert_eq!(doc.title, "Proj");
+    assert_eq!(doc.subtitle, "Week: Dec 14 \u{2013} Dec 20, 2026 \u{b7} Work");
+    assert_eq!(file, "Proj - 2026-12-14_2026-12-20");
+    // The Inbox has only its own task; Today has everything.
+    let inbox = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Inbox(Profile::Work)), from: day(2026, 12, 14), to: day(2026, 12, 20), mode: super::export::ExportMode::Week };
+    assert_eq!(titles(&h.app.pdf_doc(&inbox).0), ["# Wednesday, December 16, 2026", "InboxTask"]);
+    assert_eq!(h.app.pdf_doc(&inbox).1, "Inbox - Work - 2026-12-14_2026-12-20");
+    let today = super::export::ExportTarget::Period { scope: None, from: day(2026, 12, 1), to: day(2026, 12, 31), mode: super::export::ExportMode::Month };
+    let (doc, file) = h.app.pdf_doc(&today);
+    assert_eq!(doc.rows.iter().filter(|r| !r.heading).count(), 5);
+    assert_eq!((doc.title.as_str(), doc.subtitle.as_str(), file.as_str()), ("Tasks", "December 2026 \u{b7} Profile: All", "Tasks - 2026-12"));
+    // Ten years back reaches the old task; an empty period gives no rows (nothing is saved).
+    let old = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Project(PID.into())), from: day(2016, 1, 1), to: day(2026, 12, 17), mode: super::export::ExportMode::Range };
+    assert_eq!(titles(&h.app.pdf_doc(&old).0)[..2], ["# Thursday, March 3, 2016", "Old"]);
+    let none = super::export::ExportTarget::Period { scope: None, from: day(2001, 1, 1), to: day(2001, 1, 31), mode: super::export::ExportMode::Range };
+    assert!(h.app.pdf_doc(&none).0.rows.is_empty());
+}

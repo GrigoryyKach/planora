@@ -70,7 +70,7 @@ fn next_week_start(today: NaiveDate, ws: Weekday) -> NaiveDate {
 }
 
 impl App {
-    fn scope_matches(&self, scope: &Scope, t: &Task) -> bool {
+    pub(super) fn scope_matches(&self, scope: &Scope, t: &Task) -> bool {
         match scope {
             Scope::Inbox(p) => t.profile == *p && t.project_id.is_none(),
             Scope::Project(id) => t.project_id.as_deref() == Some(id),

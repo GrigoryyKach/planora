@@ -64,6 +64,8 @@ pub enum DateTarget {
     Scheduled(String),
     Until(String),
     QuickAdd,
+    ExportFrom,
+    ExportTo,
 }
 
 pub struct Picker {

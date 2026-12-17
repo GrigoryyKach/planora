@@ -28,6 +28,7 @@ impl App {
             Dialog::Missed(list) => self.missed_dialog(ctx, p, list),
             Dialog::Corrupt(path) => self.corrupt_dialog(ctx, p, path),
             Dialog::PdfSaved(path) => self.pdf_saved_dialog(ctx, p, path),
+            Dialog::ExportPdf { scope, mode, from, to, empty } => self.export_dialog(ctx, p, scope, mode, from, to, empty),
         };
         // An action inside may already have opened another dialog; that one wins.
         if self.dialog.is_none() {

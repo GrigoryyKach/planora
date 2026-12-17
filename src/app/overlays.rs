@@ -225,6 +225,12 @@ impl App {
                     *date = d;
                 }
             }
+            DateTarget::ExportFrom | DateTarget::ExportTo => {
+                if let (Some(Dialog::ExportPdf { from, to, empty, .. }), Some(d)) = (&mut self.dialog, d) {
+                    (*from, *to) = calendar::set_range_end(*from, *to, d, *target == DateTarget::ExportFrom);
+                    *empty = false;
+                }
+            }
         }
     }
 
@@ -246,13 +252,27 @@ impl App {
                 .show(ui, |ui| {
                     ui.set_width(size.x - 24.0);
                     ui.horizontal(|ui| {
-                        if widgets::icon_button(ui, Icon::ChevronLeft, 28.0, p).clicked() {
-                            pk.month = calendar::shift_month(pk.month.0, pk.month.1, -1);
-                        }
-                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 36.0, 28.0), Sense::hover());
-                        ui.painter().text(r.center(), Align2::CENTER_CENTER, fmt::month_title(self.lang, pk.month.0, pk.month.1), theme::medium(14.0), p.text);
-                        if widgets::icon_button(ui, Icon::ChevronRight, 28.0, p).clicked() {
-                            pk.month = calendar::shift_month(pk.month.0, pk.month.1, 1);
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        // `‹ December ›  ‹ 2026 ›`: month arrows, then year arrows (10 years back is 10 clicks).
+                        for (key, ic, delta, width) in [
+                            ("pk-month-prev", Icon::ChevronLeft, -1, 0.0),
+                            ("pk-month-name", Icon::ChevronLeft, 0, 78.0),
+                            ("pk-month-next", Icon::ChevronRight, 1, 0.0),
+                            ("pk-year-prev", Icon::ChevronLeft, -12, 0.0),
+                            ("pk-year-name", Icon::ChevronLeft, 0, 38.0),
+                            ("pk-year-next", Icon::ChevronRight, 12, 0.0),
+                        ] {
+                            if delta == 0 {
+                                let (r, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
+                                let text = if key == "pk-year-name" { pk.month.0.to_string() } else { fmt::month_name(self.lang, pk.month.1).to_string() };
+                                ui.painter().text(r.center(), Align2::CENTER_CENTER, text, theme::medium(14.0), p.text);
+                            } else {
+                                let r = ui.push_id(key, |ui| widgets::icon_button(ui, ic, 28.0, p)).inner;
+                                widgets::rec(ui, key, r.rect);
+                                if r.clicked() {
+                                    pk.month = calendar::shift_month(pk.month.0, pk.month.1, delta);
+                                }
+                            }
                         }
                     });
                     ui.add_space(4.0);
@@ -271,6 +291,7 @@ impl App {
                     for (i, d) in grid.iter().enumerate() {
                         let r = Rect::from_min_size(pos2(body.left() + cell * (i % 7) as f32, body.top() + 30.0 * (i / 7) as f32), vec2(cell, 30.0)).shrink(1.0);
                         let resp = ui.interact(r, Id::unique(("pk-day", i)), Sense::click());
+                        widgets::rec(ui, &format!("pk-day-{}", d), r);
                         let sel = pk.current == Some(*d);
                         let today = *d == self.today;
                         if sel {
@@ -299,7 +320,8 @@ impl App {
                         if widgets::btn(ui, t.today_btn, Btn::Secondary, p).clicked() {
                             chosen = Some(Some(self.today));
                         }
-                        if widgets::btn(ui, t.clear, Btn::Quiet, p).clicked() {
+                        // A range end for the PDF cannot be empty.
+                        if !matches!(pk.target, DateTarget::ExportFrom | DateTarget::ExportTo) && widgets::btn(ui, t.clear, Btn::Quiet, p).clicked() {
                             chosen = Some(None);
                         }
                     });

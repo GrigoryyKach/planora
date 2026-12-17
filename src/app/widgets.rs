@@ -61,6 +61,15 @@ pub fn drop_index(centres: &[f32], dragged: usize, pointer_y: f32) -> usize {
     centres.iter().enumerate().filter(|(i, y)| *i != dragged && **y < pointer_y).count()
 }
 
+/// Tests only: remembers where a widget was drawn, so a click test can aim at it by name.
+pub fn rec(_ui: &Ui, _name: &str, _rect: Rect) {
+    #[cfg(test)]
+    {
+        let pass = _ui.ctx().cumulative_pass_nr();
+        _ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(("test-rect", _name.to_string())), (_rect, pass)));
+    }
+}
+
 /// Square icon button; a raised fill fades in on hover.
 pub fn icon_button(ui: &mut Ui, ic: Icon, size: f32, p: &Pal) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());

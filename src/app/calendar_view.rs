@@ -77,8 +77,15 @@ impl App {
             self.open_quick_add(None);
         }
         if let Some(target) = export {
-            if widgets::btn(ui, t.export_pdf, Btn::Secondary, p).clicked() {
-                self.export_pdf(&ctx, target);
+            let export_btn = widgets::btn(ui, t.export_pdf, Btn::Secondary, p);
+            widgets::rec(ui, "export-pdf-header", export_btn.rect);
+            if export_btn.clicked() {
+                // A list opens the modal with its scope; the Today page (a `Day` target) opens it without one.
+                let scope = match target {
+                    super::export::ExportTarget::Scope(s) => Some(s),
+                    _ => None,
+                };
+                self.dialog = Some(super::Dialog::export_new(self, scope));
             }
         }
         if !narrow && widgets::icon_button(ui, Icon::Search, 34.0, p).on_hover_text(format!("{} (Ctrl+F)", t.search)).clicked() {

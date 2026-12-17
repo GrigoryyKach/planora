@@ -8,6 +8,7 @@
 //! * `PLANORA_FOCUS_DESC=1`: puts the cursor in the description (the format bar shows).
 //! * `PLANORA_ZOOM=1.25`: interface scale on top of the system one (to check 125 / 150 %).
 //! * `PLANORA_SCROLL=<px>`: scrolls the page text down.
+//! * `PLANORA_EXPORT=week|month|range|whole|empty[,picker]`: opens the "Export PDF" modal (`picker`: with the From popup).
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -40,6 +41,36 @@ impl App {
             if let Ok(title) = std::env::var("PLANORA_OPEN") {
                 if let Some(id) = self.data.tasks.iter().find(|t| t.title == title).map(|t| t.id.clone()) {
                     self.open_editor(&id);
+                }
+            }
+        }
+        if f == 16 {
+            if let Ok(spec) = std::env::var("PLANORA_EXPORT") {
+                use super::export::ExportMode;
+                let scope = match &self.cfg.nav {
+                    Nav::Project(id) => Some(list_view::Scope::Project(id.clone())),
+                    Nav::Inbox(p) => Some(list_view::Scope::Inbox(*p)),
+                    _ => None,
+                };
+                let (mut from, mut to) = calendar::month_range(self.today);
+                let (mut mode, mut empty) = (ExportMode::Week, false);
+                for tok in spec.split(',') {
+                    match tok {
+                        "month" => mode = ExportMode::Month,
+                        "range" | "picker" => mode = ExportMode::Range,
+                        "whole" => mode = ExportMode::Whole,
+                        "empty" => {
+                            mode = ExportMode::Range;
+                            from = NaiveDate::from_ymd_opt(2001, 1, 1).unwrap_or(from);
+                            to = NaiveDate::from_ymd_opt(2001, 1, 31).unwrap_or(to);
+                            empty = true;
+                        }
+                        _ => {}
+                    }
+                }
+                self.dialog = Some(Dialog::ExportPdf { scope, mode, from, to, empty });
+                if spec.contains("picker") {
+                    self.open_picker(DateTarget::ExportFrom, egui::pos2(348.0, ctx.content_rect().center().y + 72.0), Some(from));
                 }
             }
         }

@@ -32,6 +32,8 @@ pub struct Row {
     pub state: RowState,
     pub time: Option<String>,
     pub title: String,
+    /// A bold day heading: no checkbox, a little space above.
+    pub heading: bool,
 }
 
 pub struct Doc {
@@ -128,6 +130,17 @@ pub fn render(doc: &Doc) -> Result<Vec<u8>, String> {
         pages[0].push(Item::Text { x: MARGIN, y, size: BODY_SIZE, bold: false, grey: 0.45, text: doc.empty_label.clone() });
     }
     for row in &doc.rows {
+        if row.heading {
+            y += 3.0;
+            // Keep a heading together with its first row.
+            if y + LINE_H * 3.0 > bottom {
+                pages.push(Vec::new());
+                y = MARGIN + 7.0;
+            }
+            pages.last_mut().expect("page").push(Item::Text { x: MARGIN, y, size: BODY_SIZE + 1.0, bold: true, grey: 0.1, text: row.title.clone() });
+            y += LINE_H + 0.6;
+            continue;
+        }
         // Subtasks hang under their parent, indented.
         let off = if row.sub { 8.0 } else { 0.0 };
         let indent = box_size + 3.0;
@@ -244,13 +257,13 @@ mod tests {
 
     fn doc(n: usize) -> Doc {
         let mut rows = vec![
-            Row { sub: false, state: RowState::Open, time: Some("09:30".into()), title: "Call the dentist".into() },
-            Row { sub: false, state: RowState::Done, time: None, title: "Купить молоко и хлеб, позвонить маме".into() },
-            Row { sub: false, state: RowState::Cancelled, time: None, title: "Скасоване завдання / cancelled task".into() },
-            Row { sub: false, state: RowState::Open, time: Some("18:00".into()), title: "Підготувати звіт про проєкт".into() },
+            Row { sub: false, state: RowState::Open, time: Some("09:30".into()), title: "Call the dentist".into(), heading: false },
+            Row { sub: false, state: RowState::Done, time: None, title: "Купить молоко и хлеб, позвонить маме".into(), heading: false },
+            Row { sub: false, state: RowState::Cancelled, time: None, title: "Скасоване завдання / cancelled task".into(), heading: false },
+            Row { sub: false, state: RowState::Open, time: Some("18:00".into()), title: "Підготувати звіт про проєкт".into(), heading: false },
         ];
         for i in 0..n {
-            rows.push(Row { sub: false, state: if i % 3 == 0 { RowState::Done } else if i % 7 == 0 { RowState::Cancelled } else { RowState::Open }, time: (i % 5 == 0).then(|| "12:15".to_string()), title: format!("Task number {i}: a reasonably long title that may need to wrap onto a second line when the page is narrow, Завдання {i}") });
+            rows.push(Row { sub: false, state: if i % 3 == 0 { RowState::Done } else if i % 7 == 0 { RowState::Cancelled } else { RowState::Open }, time: (i % 5 == 0).then(|| "12:15".to_string()), title: format!("Task number {i}: a reasonably long title that may need to wrap onto a second line when the page is narrow, Завдання {i}"), heading: false });
         }
         Doc { title: "Проект «Ремонт» / Home".into(), subtitle: "Personal".into(), rows, page_label: "Page {n} of {total}".into(), empty_label: "No tasks".into() }
     }
@@ -276,12 +289,28 @@ mod tests {
     #[test]
     fn subtasks_render_indented_under_their_parent() {
         let mut d = doc(0);
-        d.rows.insert(1, Row { sub: true, state: RowState::Done, time: None, title: "Write the script".into() });
-        d.rows.insert(2, Row { sub: true, state: RowState::Open, time: Some("11:00".into()), title: "Record the voice-over".into() });
+        d.rows.insert(1, Row { sub: true, state: RowState::Done, time: None, title: "Write the script".into(), heading: false });
+        d.rows.insert(2, Row { sub: true, state: RowState::Open, time: Some("11:00".into()), title: "Record the voice-over".into(), heading: false });
         let bytes = render(&d).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
         let parsed = PdfDocument::parse(&bytes, &printpdf::PdfParseOptions::default(), &mut Vec::new()).unwrap();
         assert_eq!(parsed.pages.len(), 1);
+    }
+
+    #[test]
+    fn day_headings_render_and_break_pages_with_their_rows() {
+        let mut rows = Vec::new();
+        for day in 0..30 {
+            rows.push(Row { sub: false, state: RowState::Open, time: None, title: format!("Day {day}"), heading: true });
+            for k in 0..3 {
+                rows.push(Row { sub: false, state: RowState::Open, time: None, title: format!("Task {day}.{k}"), heading: false });
+            }
+        }
+        let mut d = doc(0);
+        d.rows = rows;
+        let bytes = render(&d).unwrap();
+        let parsed = PdfDocument::parse(&bytes, &printpdf::PdfParseOptions::default(), &mut Vec::new()).unwrap();
+        assert!(parsed.pages.len() >= 3, "pages: {}", parsed.pages.len());
     }
 
     #[test]

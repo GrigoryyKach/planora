@@ -39,6 +39,8 @@ pub enum Dialog {
     Missed(Vec<Reminder>),
     Corrupt(PathBuf),
     PdfSaved(PathBuf),
+    /// "Export PDF": `scope` is the list it was opened from (None on the Today page).
+    ExportPdf { scope: Option<super::list_view::Scope>, mode: super::export::ExportMode, from: NaiveDate, to: NaiveDate, empty: bool },
 }
 
 impl Dialog {
@@ -52,6 +54,12 @@ impl Dialog {
             archived: false,
             focus: true,
         })
+    }
+
+    /// The "Export PDF" modal: this week selected, the range set to the current month.
+    pub fn export_new(app: &App, scope: Option<super::list_view::Scope>) -> Dialog {
+        let (from, to) = crate::model::calendar::month_range(app.today);
+        Dialog::ExportPdf { scope, mode: super::export::ExportMode::Week, from, to, empty: false }
     }
 
     pub fn project_edit(p: &Project) -> Dialog {
@@ -117,6 +125,7 @@ pub(super) fn footer(ui: &mut Ui, _app: &App, p: &Pal, left: Option<&str>, secon
     x -= w;
     let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(w, H));
     let id = ui.scope_id().with(("footer-primary", primary));
+    widgets::rec(ui, &format!("footer-primary-{primary}"), rect);
     if enabled {
         if theme::button_at(ui, rect, id, primary, theme::Btn::Primary, p).clicked() {
             out.primary = true;
@@ -131,6 +140,7 @@ pub(super) fn footer(ui: &mut Ui, _app: &App, p: &Pal, left: Option<&str>, secon
         let w = width(label);
         x -= GAP + w;
         let rect = Rect::from_min_size(egui::pos2(x, row.top()), vec2(w, H));
+        widgets::rec(ui, &format!("footer-secondary-{label}"), rect);
         if theme::button_at(ui, rect, ui.scope_id().with(("footer-secondary", i, *label)), label, theme::Btn::Secondary, p).clicked() {
             out.secondary = Some(i);
         }

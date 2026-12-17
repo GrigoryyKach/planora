@@ -208,6 +208,17 @@ strings! {
         pdf_page: "Page {n} of {total}", "Страница {n} из {total}", "Сторінка {n} з {total}";
         pdf_profile: "Profile: {p}", "Профиль: {p}", "Профіль: {p}";
         pdf_deadline: "deadline", "дедлайн", "дедлайн";
+        export_week: "This week", "Эта неделя", "Цей тиждень";
+        export_month: "This month", "Этот месяц", "Цей місяць";
+        export_range: "Date range", "Диапазон дат", "Діапазон дат";
+        export_whole: "Whole project", "Весь проект", "Увесь проєкт";
+        export_inbox_all: "All Inbox tasks", "Все задачи во «Входящих»", "Усі завдання у «Вхідних»";
+        export_from: "From", "С", "Від";
+        export_to: "To", "По", "До";
+        export_go: "Export", "Экспортировать", "Експортувати";
+        export_empty: "No tasks with a plan date or deadline in this period.", "Нет задач с датой плана или дедлайном в этом периоде.", "Немає завдань із датою плану чи дедлайном у цьому періоді.";
+        pdf_tasks: "Tasks", "Задачи", "Завдання";
+        pdf_week: "Week: {r}", "Неделя: {r}", "Тиждень: {r}";
 
         // Settings
         group_interface: "Interface", "Интерфейс", "Інтерфейс";
