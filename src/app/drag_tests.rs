@@ -607,22 +607,33 @@ impl H {
 
 fn export_data() -> Data {
     let mut d = project_data();
-    for (title, plan, dl) in [
-        ("Plan14", Some(day(2026, 12, 14)), None),
-        ("Both", Some(day(2026, 12, 15)), Some(day(2026, 12, 18))),
-        ("Late", None, Some(day(2026, 12, 30))),
-        ("Old", Some(day(2016, 3, 3)), None),
-        ("NoDates", None, None),
-    ] {
-        let id = task(&mut d, title);
-        let t = d.tasks.iter_mut().find(|t| t.id == id).unwrap();
-        t.scheduled = plan;
-        t.deadline = dl;
-    }
-    // An Inbox task of the same profile in the same week: only the Inbox export has it.
-    let mut t = Task::new(Profile::Work, "InboxTask", now());
-    t.scheduled = Some(day(2026, 12, 16));
-    d.tasks.push(t);
+    d.projects.push(Project { id: "alpha".into(), profile: Profile::Work, name: "Alpha".into(), description: String::new(), color: 0x22aa66, archived: true, created: now() });
+    let mut add = |title: &str, project: Option<&str>, parent: Option<&str>, done: Option<NaiveDate>| -> String {
+        let mut t = Task::new(Profile::Work, title, now());
+        t.project_id = project.map(Into::into);
+        t.parent_id = parent.map(Into::into);
+        if let Some(day) = done {
+            t.set_status(crate::model::Status::Done, day.and_hms_opt(10, 0, 0).unwrap());
+        }
+        let id = t.id.clone();
+        d.tasks.push(t);
+        id
+    };
+    let (p, a) = (Some(PID), Some("alpha"));
+    add("Done14", p, None, Some(day(2026, 12, 14)));
+    add("Done20", p, None, Some(day(2026, 12, 20)));
+    add("Done13", p, None, Some(day(2026, 12, 13)));
+    add("Done21", p, None, Some(day(2026, 12, 21)));
+    add("OpenTask", p, None, None);
+    add("Old", p, None, Some(day(2016, 3, 3)));
+    let parent = add("Parent", p, None, Some(day(2026, 12, 15)));
+    add("SubIn", p, Some(&parent), Some(day(2026, 12, 16)));
+    add("SubOut", p, Some(&parent), Some(day(2026, 12, 25)));
+    let open = add("OpenParent", p, None, None);
+    add("CtxSub", p, Some(&open), Some(day(2026, 12, 18)));
+    add("AlphaDone", a, None, Some(day(2026, 12, 19)));
+    // An Inbox task of the same profile: only the Inbox export (and Today) has it.
+    add("InboxDone", None, None, Some(day(2026, 12, 16)));
     d
 }
 
@@ -740,33 +751,55 @@ fn cancel_closes_and_an_empty_period_keeps_the_modal_open() {
     assert!(!h.export().3);
 }
 
+/// Every task and subtask title of the report in order; groups as "# name", subtasks with "- ".
 fn titles(doc: &crate::pdf::Doc) -> Vec<String> {
-    doc.rows.iter().map(|r| if r.heading { format!("# {}", r.title) } else { r.title.clone() }).collect()
+    let mut v = Vec::new();
+    for g in &doc.groups {
+        v.push(format!("# {}", g.name));
+        for t in &g.tasks {
+            v.push(if t.context { format!("{} (context)", t.title) } else { t.title.clone() });
+            v.extend(t.subs.iter().map(|s| format!("- {}", s.title)));
+        }
+    }
+    v
 }
 
 #[test]
-fn period_document_is_grouped_by_day_and_limited_to_the_context() {
+fn report_lists_completed_tasks_by_project_and_limits_them_to_the_context() {
     let h = export_harness(Nav::Project(PID.into()));
     let week = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Project(PID.into())), from: day(2026, 12, 14), to: day(2026, 12, 20), mode: super::export::ExportMode::Week };
     let (doc, file) = h.app.pdf_doc(&week);
-    assert_eq!(
-        titles(&doc),
-        ["# Monday, December 14, 2026", "Plan14", "# Tuesday, December 15, 2026", "Both", "# Friday, December 18, 2026", "Both (deadline)"]
-    );
-    assert_eq!(doc.title, "Proj");
-    assert_eq!(doc.subtitle, "Week: Dec 14 \u{2013} Dec 20, 2026 \u{b7} Work");
-    assert_eq!(file, "Proj - 2026-12-14_2026-12-20");
-    // The Inbox has only its own task; Today has everything.
+    assert_eq!(titles(&doc), ["# Proj", "Done14", "Parent", "- SubIn", "OpenParent (context)", "- CtxSub", "Done20"]);
+    assert_eq!((doc.title.as_str(), doc.subtitle.as_str()), ("Work report", "Week: Dec 14 \u{2013} Dec 20, 2026 \u{b7} Work"));
+    assert_eq!((doc.total.as_str(), doc.total_note.as_str()), ("Completed tasks: 5", "including 2 subtasks"));
+    assert!(doc.summary.is_empty(), "one project has no per-project list");
+    assert_eq!(file, "Report - Proj - 2026-12-14_2026-12-20");
+    // Dates: no year inside one year, nothing on the context row.
+    let g = &doc.groups[0];
+    assert_eq!((g.tasks[0].date.as_str(), g.tasks[2].date.as_str(), g.tasks[1].subs[0].date.as_str()), ("Dec 14", "", "Dec 16"));
+    // The Inbox has only its own task.
     let inbox = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Inbox(Profile::Work)), from: day(2026, 12, 14), to: day(2026, 12, 20), mode: super::export::ExportMode::Week };
-    assert_eq!(titles(&h.app.pdf_doc(&inbox).0), ["# Wednesday, December 16, 2026", "InboxTask"]);
-    assert_eq!(h.app.pdf_doc(&inbox).1, "Inbox - Work - 2026-12-14_2026-12-20");
+    let (doc, file) = h.app.pdf_doc(&inbox);
+    assert_eq!(titles(&doc), ["# Inbox", "InboxDone"]);
+    assert_eq!(file, "Report - Inbox - Work - 2026-12-14_2026-12-20");
+    // Today: every project A-Z (the archived one too), the Inbox last, counts in the summary.
     let today = super::export::ExportTarget::Period { scope: None, from: day(2026, 12, 1), to: day(2026, 12, 31), mode: super::export::ExportMode::Month };
     let (doc, file) = h.app.pdf_doc(&today);
-    assert_eq!(doc.rows.iter().filter(|r| !r.heading).count(), 5);
-    assert_eq!((doc.title.as_str(), doc.subtitle.as_str(), file.as_str()), ("Tasks", "December 2026 \u{b7} Profile: All", "Tasks - 2026-12"));
-    // Ten years back reaches the old task; an empty period gives no rows (nothing is saved).
-    let old = super::export::ExportTarget::Period { scope: Some(super::list_view::Scope::Project(PID.into())), from: day(2016, 1, 1), to: day(2026, 12, 17), mode: super::export::ExportMode::Range };
-    assert_eq!(titles(&h.app.pdf_doc(&old).0)[..2], ["# Thursday, March 3, 2016", "Old"]);
+    assert_eq!(doc.groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Alpha", "Proj", "Inbox"]);
+    assert_eq!(doc.summary.iter().map(|s| s.count.as_str()).collect::<Vec<_>>(), ["1 task", "8 tasks", "1 task"]);
+    assert_eq!((doc.subtitle.as_str(), file.as_str(), doc.total.as_str()), ("December 2026 \u{b7} Profile: All", "Report - Tasks - 2026-12", "Completed tasks: 10"));
+    // The whole list has every Done task, whatever the date, and the file has no period.
+    let whole = super::export::ExportTarget::Scope(super::list_view::Scope::Project(PID.into()));
+    let (doc, file) = h.app.pdf_doc(&whole);
+    assert_eq!(titles(&doc)[1..3], ["Old", "Done13"]);
+    assert_eq!((doc.subtitle.as_str(), file.as_str()), ("Proj \u{b7} Work", "Report - Proj"));
+    // The old task has a year because the list spans years; a single day uses the same report.
+    assert_eq!(doc.groups[0].tasks[0].date, "Mar 3, 2016");
+    let one = super::export::ExportTarget::Day(day(2026, 12, 16));
+    let (doc, file) = h.app.pdf_doc(&one);
+    assert_eq!(titles(&doc), ["# Proj", "Parent (context)", "- SubIn", "# Inbox", "InboxDone"]);
+    assert_eq!((doc.subtitle.as_str(), file.as_str()), ("Wednesday, December 16, 2026 \u{b7} Profile: All", "Report - Tasks - 2026-12-16"));
+    // An empty period gives no groups (nothing is saved).
     let none = super::export::ExportTarget::Period { scope: None, from: day(2001, 1, 1), to: day(2001, 1, 31), mode: super::export::ExportMode::Range };
-    assert!(h.app.pdf_doc(&none).0.rows.is_empty());
+    assert!(h.app.pdf_doc(&none).0.groups.is_empty());
 }

@@ -1,10 +1,12 @@
-//! "Export PDF": a plain list of task titles for a project, the inbox or a single day.
+//! "Export PDF": a work report of the completed tasks of a project, the inbox, a day or the Today page.
 
 use super::dialogs::Dialog;
 use super::list_view::Scope;
 use super::App;
 use crate::fmt;
-use crate::model::calendar::{self, items_in_range, period_items, ItemKind};
+use crate::i18n;
+use crate::model::calendar;
+use crate::model::report;
 use crate::model::{ProfileFilter, Project};
 use crate::pdf;
 use crate::theme::{self, Pal};
@@ -15,11 +17,14 @@ use crate::theme::Btn;
 use eframe::egui::{self, pos2, vec2, Align2, Rect, RichText, Sense, Stroke, StrokeKind, Ui};
 use std::path::PathBuf;
 
+/// Grey of the Inbox in the report (it has no colour of its own).
+const INBOX_COLOR: u32 = 0x8a8f98;
+
 #[derive(Clone)]
 pub enum ExportTarget {
     Scope(Scope),
     Day(NaiveDate),
-    /// Tasks whose plan date or deadline falls in `from..=to`; `scope` None is the Today page.
+    /// Tasks completed in `from..=to`; `scope` None is the Today page.
     Period { scope: Option<Scope>, from: NaiveDate, to: NaiveDate, mode: ExportMode },
 }
 
@@ -42,87 +47,101 @@ impl App {
         }
     }
 
-    /// Builds the document for a target, respecting the active filters. Also returns a file name stem.
+    /// Builds the work report for a target (completed tasks only, grouped by project), respecting the active
+    /// filters. Also returns a file name stem.
     pub(super) fn pdf_doc(&self, target: &ExportTarget) -> (pdf::Doc, String) {
         let t = self.s();
-        let (title, subtitle, rows, file) = match target {
-            ExportTarget::Scope(scope) => {
-                let (title, subtitle) = match scope {
-                    Scope::Project(id) => {
-                        let pr = self.data.project(id);
-                        (pr.map(|x| x.name.clone()).unwrap_or_default(), pr.map(|x| self.profile_name(x.profile).to_string()).unwrap_or_default())
-                    }
-                    Scope::Inbox(p) => (t.inbox.to_string(), self.profile_name(*p).to_string()),
-                };
-                // Each task, then its subtasks under it (indented).
-                let mut rows: Vec<pdf::Row> = Vec::new();
-                for x in self.list_rows(scope) {
-                    let row = |x: &crate::model::Task, sub: bool| pdf::Row {
-                        sub,
-                        state: row_state(x.is_cancelled(), x.is_closed()),
-                        time: x.scheduled.and(x.time).map(|tm| fmt::time_text(tm, self.h24())),
-                        title: x.title.clone(),
-                        heading: false,
-                    };
-                    rows.push(row(x, false));
-                    rows.extend(self.sub_rows(&x.id).into_iter().map(|s| row(s, true)));
-                }
-                let file = match scope {
-                    Scope::Inbox(p) => format!("{} - {}", t.inbox, self.profile_name(*p)),
-                    Scope::Project(_) => title.clone(),
-                };
-                (title, subtitle, rows, file)
+        let (scope, range, mode) = match target {
+            ExportTarget::Scope(s) => (Some(s.clone()), None, ExportMode::Whole),
+            ExportTarget::Day(d) => (None, Some((*d, *d)), ExportMode::Range),
+            ExportTarget::Period { scope, from, to, mode } => (scope.clone(), Some((*from, *to)), *mode),
+        };
+        // A list has its own profile; only the Today page follows the profile filter.
+        let filter = if scope.is_some() { ProfileFilter::All } else { self.cfg.filter };
+        let groups = report::completed(&self.data, range, filter, |x| scope.as_ref().map_or(true, |s| self.scope_matches(s, x)));
+        let (name, profile) = match &scope {
+            Some(Scope::Project(id)) => {
+                let pr: Option<&Project> = self.data.project(id);
+                (pr.map(|x| x.name.clone()).unwrap_or_default(), pr.map(|x| self.profile_name(x.profile).to_string()).unwrap_or_default())
             }
-            ExportTarget::Day(d) => {
-                let items = items_in_range(&self.data.tasks, *d, *d, self.cfg.filter, self.cfg.hide_done, self.now).remove(d).unwrap_or_default();
-                let rows = items.iter().filter_map(|i| self.item_row(i)).collect();
-                let sub = t.pdf_profile.replace("{p}", self.filter_name());
-                (fmt::date_long(self.lang, *d), sub, rows, d.format("%Y-%m-%d").to_string())
+            Some(Scope::Inbox(p)) => (t.inbox.to_string(), self.profile_name(*p).to_string()),
+            None => (t.pdf_tasks.to_string(), t.pdf_profile.replace("{p}", self.filter_name())),
+        };
+        let (period, stem) = match (target, mode) {
+            (_, ExportMode::Whole) => (name.clone(), None),
+            (ExportTarget::Day(d), _) => (fmt::date_long_year(self.lang, *d), Some(d.format("%Y-%m-%d").to_string())),
+            (_, ExportMode::Month) => {
+                let f = range.map_or(self.today, |r| r.0);
+                (fmt::month_title(self.lang, f.year(), f.month()), Some(f.format("%Y-%m").to_string()))
             }
-            ExportTarget::Period { scope, from, to, mode } => {
-                let keep = |x: &crate::model::Task| scope.as_ref().map_or(true, |s| self.scope_matches(s, x));
-                // A list has its own profile; only the Today page follows the profile filter.
-                let filter = if scope.is_some() { ProfileFilter::All } else { self.cfg.filter };
-                let days = period_items(&self.data.tasks, *from, *to, filter, self.cfg.hide_done, self.now, keep);
-                let mut rows = Vec::new();
-                for (day, items) in &days {
-                    rows.push(pdf::Row { sub: false, state: pdf::RowState::Open, time: None, title: fmt::date_long_year(self.lang, *day), heading: true });
-                    rows.extend(items.iter().filter_map(|i| self.item_row(i)));
-                }
-                let (title, profile, ctx_file) = match scope {
-                    Some(Scope::Project(id)) => {
-                        let pr: Option<&Project> = self.data.project(id);
-                        let name = pr.map(|x| x.name.clone()).unwrap_or_default();
-                        (name.clone(), pr.map(|x| self.profile_name(x.profile).to_string()).unwrap_or_default(), name)
-                    }
-                    Some(Scope::Inbox(p)) => (t.inbox.to_string(), self.profile_name(*p).to_string(), format!("{} - {}", t.inbox, self.profile_name(*p))),
-                    None => (t.pdf_tasks.to_string(), t.pdf_profile.replace("{p}", self.filter_name()), t.pdf_tasks.to_string()),
-                };
-                let (period, stem) = match mode {
-                    ExportMode::Month => (fmt::month_title(self.lang, from.year(), from.month()), from.format("%Y-%m").to_string()),
-                    _ => {
-                        let r = fmt::range_text(self.lang, *from, *to);
-                        let text = if *mode == ExportMode::Week { t.pdf_week.replace("{r}", &r) } else { r };
-                        (text, format!("{}_{}", from.format("%Y-%m-%d"), to.format("%Y-%m-%d")))
-                    }
-                };
-                (title, format!("{period} \u{b7} {profile}"), rows, format!("{ctx_file} - {stem}"))
+            _ => {
+                let (f, e) = range.unwrap_or((self.today, self.today));
+                let r = fmt::range_text(self.lang, f, e);
+                (if mode == ExportMode::Week { t.pdf_week.replace("{r}", &r) } else { r }, Some(format!("{}_{}", f.format("%Y-%m-%d"), e.format("%Y-%m-%d"))))
             }
         };
-        let doc = pdf::Doc { title, subtitle, rows, page_label: t.pdf_page.to_string(), empty_label: t.no_tasks.to_string() };
+        // The year goes into the row dates only when the period (or, for a whole list, the data) spans years.
+        let years = match range {
+            Some((f, e)) => (f.year(), e.year()),
+            None => {
+                let ys = groups.iter().flat_map(|g| g.entries.iter().flat_map(|e| std::iter::once(&e.top).chain(e.subs.iter()))).filter_map(|d| d.date).map(|d| d.year());
+                (ys.clone().min().unwrap_or(0), ys.max().unwrap_or(0))
+            }
+        };
+        let date = |d: Option<NaiveDate>| d.map_or(String::new(), |d| if years.0 != years.1 { fmt::date_with_year(self.lang, d) } else { fmt::date_short(self.lang, d) });
+        let title = |d: &report::Done| if d.times > 1 { format!("{} \u{d7}{}", d.task.title, d.times) } else { d.task.title.clone() };
+        let (mut total, mut subs) = (0, 0);
+        let mut out = Vec::new();
+        for g in &groups {
+            let (n, s) = g.counts();
+            (total, subs) = (total + n, subs + s);
+            let tasks = g
+                .entries
+                .iter()
+                .map(|e| pdf::Task {
+                    title: title(&e.top),
+                    date: if e.context { String::new() } else { date(e.top.date) },
+                    context: e.context,
+                    subs: e.subs.iter().map(|s| pdf::Sub { title: title(s), date: date(s.date) }).collect(),
+                })
+                .collect();
+            out.push(pdf::Group {
+                color: g.project.map_or(INBOX_COLOR, |p| p.color),
+                name: g.project.map_or_else(|| t.inbox.to_string(), |p| p.name.clone()),
+                count: i18n::plural(self.lang, n, &t.tasks_plural),
+                tasks,
+            });
+        }
+        let summary = if out.len() > 1 { out.iter().map(|g| pdf::SummaryLine { color: g.color, name: g.name.clone(), count: g.count.clone() }).collect() } else { Vec::new() };
+        let doc = pdf::Doc {
+            title: t.pdf_report.to_string(),
+            subtitle: format!("{period} \u{b7} {profile}"),
+            generated: t.pdf_generated.replace("{d}", &fmt::date_long_year(self.lang, self.today)),
+            total: t.pdf_completed.replace("{n}", &total.to_string()),
+            total_note: if subs > 0 { i18n::plural(self.lang, subs, &t.pdf_subs_plural) } else { String::new() },
+            summary,
+            groups: out,
+            parent_label: t.pdf_parent.to_string(),
+            continued: t.pdf_continued.to_string(),
+            page_label: t.pdf_page.to_string(),
+        };
+        let ctx = match &scope {
+            Some(Scope::Inbox(p)) => format!("{name} - {}", self.profile_name(*p)),
+            _ => name,
+        };
+        let file = match stem {
+            Some(st) => format!("{} - {ctx} - {st}", t.pdf_report_file),
+            None => format!("{} - {ctx}", t.pdf_report_file),
+        };
         (doc, file)
-    }
-
-    /// One list row for a calendar item (plan or deadline of a task or of one occurrence).
-    fn item_row(&self, i: &crate::model::calendar::Item) -> Option<pdf::Row> {
-        let task = self.data.task(&i.task_id)?;
-        let name = self.display_title(task);
-        let title = if i.kind == ItemKind::Deadline { format!("{name} ({})", self.s().pdf_deadline) } else { name };
-        Some(pdf::Row { sub: false, state: row_state(task.is_cancelled(), i.done), time: i.time.map(|tm| fmt::time_text(tm, self.h24())), title, heading: false })
     }
 
     pub(super) fn export_pdf(&mut self, ctx: &egui::Context, target: ExportTarget) {
         let (doc, file) = self.pdf_doc(&target);
+        if doc.groups.is_empty() {
+            let msg = self.s().export_empty.to_string();
+            return self.notify(ctx, msg);
+        }
         self.save_pdf(ctx, doc, file);
     }
 
@@ -208,7 +227,7 @@ impl App {
                 _ => ExportTarget::Period { scope: scope.clone(), from: f, to: e, mode },
             };
             let (doc, file) = self.pdf_doc(&target);
-            if mode != ExportMode::Whole && doc.rows.is_empty() {
+            if doc.groups.is_empty() {
                 empty = true;
             } else {
                 // Success opens "PDF saved" over this dialog; a cancelled file dialog leaves it open.
@@ -250,16 +269,6 @@ impl App {
             return None;
         }
         Some(Dialog::PdfSaved(path))
-    }
-}
-
-fn row_state(cancelled: bool, closed: bool) -> pdf::RowState {
-    if cancelled {
-        pdf::RowState::Cancelled
-    } else if closed {
-        pdf::RowState::Done
-    } else {
-        pdf::RowState::Open
     }
 }
 

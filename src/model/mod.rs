@@ -3,6 +3,7 @@
 
 pub mod calendar;
 pub mod recurrence;
+pub mod report;
 pub mod reminders;
 pub mod storage;
 pub mod trash;

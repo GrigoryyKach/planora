@@ -231,25 +231,6 @@ pub fn set_range_end(from: NaiveDate, to: NaiveDate, new: NaiveDate, is_from: bo
     if is_from { (new, to.max(new)) } else { (from.min(new), new) }
 }
 
-/// Items of the tasks `keep` accepts that fall within `from..=to` (plan date or deadline; one per occurrence).
-pub fn period_items(
-    tasks: &[Task],
-    from: NaiveDate,
-    to: NaiveDate,
-    filter: ProfileFilter,
-    hide_done: bool,
-    now: NaiveDateTime,
-    keep: impl Fn(&Task) -> bool,
-) -> BTreeMap<NaiveDate, Vec<Item>> {
-    let ids: std::collections::HashSet<&str> = tasks.iter().filter(|t| keep(t)).map(|t| t.id.as_str()).collect();
-    let mut map = items_in_range(tasks, from, to, filter, hide_done, now);
-    for v in map.values_mut() {
-        v.retain(|i| ids.contains(i.task_id.as_str()));
-    }
-    map.retain(|_, v| !v.is_empty());
-    map
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,46 +262,6 @@ mod tests {
         assert_eq!(set_range_end(f, t, d(2026, 11, 5), false), (d(2026, 11, 5), d(2026, 11, 5)));
         assert_eq!(set_range_end(f, t, d(2016, 1, 1), true), (d(2016, 1, 1), t));
         assert_eq!(set_range_end(f, t, d(2026, 12, 31), false), (f, t));
-    }
-
-    #[test]
-    fn period_items_follow_the_rules() {
-        let mut plan = Task::new(Profile::Work, "plan", now());
-        plan.scheduled = Some(d(2026, 12, 14));
-        let mut dl = Task::new(Profile::Work, "deadline", now());
-        dl.deadline = Some(d(2026, 12, 20));
-        let mut both = Task::new(Profile::Personal, "both", now());
-        both.scheduled = Some(d(2026, 12, 15));
-        both.deadline = Some(d(2026, 12, 18));
-        let mut out = Task::new(Profile::Work, "out", now());
-        out.scheduled = Some(d(2026, 12, 13));
-        out.deadline = Some(d(2026, 12, 21));
-        let none = Task::new(Profile::Work, "none", now());
-        let mut old = Task::new(Profile::Work, "old", now());
-        old.scheduled = Some(d(2016, 6, 1));
-        let tasks = vec![plan, dl, both, out, none, old];
-        let count = |from, to, keep: &dyn Fn(&Task) -> bool| period_items(&tasks, from, to, ProfileFilter::All, false, now(), keep).values().map(Vec::len).sum::<usize>();
-        let all = |_: &Task| true;
-        // Inclusive ends: plan on the first day, deadline on the last; one day outside each end is out.
-        assert_eq!(count(d(2026, 12, 14), d(2026, 12, 20), &all), 4);
-        assert_eq!(count(d(2026, 12, 15), d(2026, 12, 19), &all), 2);
-        assert_eq!(count(d(2026, 12, 13), d(2026, 12, 21), &all), 6);
-        // A task with no dates never shows; a range starting ten years back finds the old one.
-        assert_eq!(count(d(2016, 1, 1), d(2026, 12, 20), &all), 6);
-        // The context filter.
-        assert_eq!(count(d(2026, 12, 14), d(2026, 12, 20), &|t: &Task| t.title == "both"), 2);
-        let by_profile = period_items(&tasks, d(2026, 12, 14), d(2026, 12, 20), ProfileFilter::Personal, false, now(), all);
-        assert_eq!(by_profile.values().map(Vec::len).sum::<usize>(), 2);
-    }
-
-    #[test]
-    fn period_items_give_one_entry_per_occurrence() {
-        let mut t = Task::new(Profile::Work, "daily", now());
-        t.scheduled = Some(d(2026, 12, 1));
-        t.recurrence = Some(Recurrence { kind: RecKind::Daily, interval: 1, until: None });
-        let m = period_items(&[t], d(2026, 12, 14), d(2026, 12, 20), ProfileFilter::All, false, now(), |_| true);
-        assert_eq!(m.len(), 7);
-        assert!(m.values().all(|v| v.len() == 1));
     }
 
     fn now() -> NaiveDateTime {

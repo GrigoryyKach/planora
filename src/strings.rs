@@ -207,7 +207,6 @@ strings! {
         pdf_failed: "Could not create the PDF", "Не удалось создать PDF", "Не вдалося створити PDF";
         pdf_page: "Page {n} of {total}", "Страница {n} из {total}", "Сторінка {n} з {total}";
         pdf_profile: "Profile: {p}", "Профиль: {p}", "Профіль: {p}";
-        pdf_deadline: "deadline", "дедлайн", "дедлайн";
         export_week: "This week", "Эта неделя", "Цей тиждень";
         export_month: "This month", "Этот месяц", "Цей місяць";
         export_range: "Date range", "Диапазон дат", "Діапазон дат";
@@ -216,9 +215,15 @@ strings! {
         export_from: "From", "С", "Від";
         export_to: "To", "По", "До";
         export_go: "Export", "Экспортировать", "Експортувати";
-        export_empty: "No tasks with a plan date or deadline in this period.", "Нет задач с датой плана или дедлайном в этом периоде.", "Немає завдань із датою плану чи дедлайном у цьому періоді.";
+        export_empty: "No completed tasks in this period.", "Нет завершённых задач за этот период.", "Немає завершених завдань за цей період.";
         pdf_tasks: "Tasks", "Задачи", "Завдання";
         pdf_week: "Week: {r}", "Неделя: {r}", "Тиждень: {r}";
+        pdf_report: "Work report", "Отчёт о проделанной работе", "Звіт про виконану роботу";
+        pdf_report_file: "Report", "Отчёт", "Звіт";
+        pdf_generated: "Generated on {d}", "Отчёт сформирован: {d}", "Звіт сформовано: {d}";
+        pdf_completed: "Completed tasks: {n}", "Выполнено задач: {n}", "Виконано завдань: {n}";
+        pdf_parent: "(parent task)", "(основная задача)", "(основне завдання)";
+        pdf_continued: "(continued)", "(продолжение)", "(продовження)";
 
         // Settings
         group_interface: "Interface", "Интерфейс", "Інтерфейс";
@@ -325,6 +330,7 @@ strings! {
         open_subtasks_plural: ["{n} subtask is still open", "{n} subtasks are still open", "{n} subtasks are still open"], ["{n} подзадача ещё не выполнена", "{n} подзадачи ещё не выполнены", "{n} подзадач ещё не выполнены"], ["{n} підзавдання ще не виконано", "{n} підзавдання ще не виконано", "{n} підзавдань ще не виконано"];
         deletes_in_plural: ["Deletes in {n} day", "Deletes in {n} days", "Deletes in {n} days"], ["Удалится через {n} день", "Удалится через {n} дня", "Удалится через {n} дней"], ["Видалиться через {n} день", "Видалиться через {n} дні", "Видалиться через {n} днів"];
         projects_plural: ["{n} project", "{n} projects", "{n} projects"], ["{n} проект", "{n} проекта", "{n} проектов"], ["{n} проєкт", "{n} проєкти", "{n} проєктів"];
+        pdf_subs_plural: ["including {n} subtask", "including {n} subtasks", "including {n} subtasks"], ["в том числе {n} подзадача", "в том числе {n} подзадачи", "в том числе {n} подзадач"], ["зокрема {n} підзавдання", "зокрема {n} підзавдання", "зокрема {n} підзавдань"];
     }
 }
 
@@ -383,5 +389,20 @@ mod tests {
         ] {
             assert!(keys.contains(&k), "missing string {k}");
         }
+    }
+
+    #[test]
+    fn report_counts_use_the_right_plural_form() {
+        use crate::i18n::{plural, Lang};
+        let want = |lang, f: &[&'static str; 3], ns: [usize; 5], words: [&str; 5]| {
+            for (n, w) in ns.iter().zip(words) {
+                assert_eq!(plural(lang, *n, f), w);
+            }
+        };
+        let ns = [1, 2, 5, 11, 21];
+        want(Lang::Ru, &super::TABLE.ru.tasks_plural, ns, ["1 задача", "2 задачи", "5 задач", "11 задач", "21 задача"]);
+        want(Lang::Uk, &super::TABLE.uk.tasks_plural, ns, ["1 завдання", "2 завдання", "5 завдань", "11 завдань", "21 завдання"]);
+        want(Lang::Ru, &super::TABLE.ru.pdf_subs_plural, ns, ["в том числе 1 подзадача", "в том числе 2 подзадачи", "в том числе 5 подзадач", "в том числе 11 подзадач", "в том числе 21 подзадача"]);
+        want(Lang::Uk, &super::TABLE.uk.pdf_subs_plural, ns, ["зокрема 1 підзавдання", "зокрема 2 підзавдання", "зокрема 5 підзавдань", "зокрема 11 підзавдань", "зокрема 21 підзавдання"]);
     }
 }
