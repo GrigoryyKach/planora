@@ -256,7 +256,7 @@ pub fn open_in_viewer(path: &Path) {
     #[cfg(windows)]
     let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
     #[cfg(not(windows))]
-    let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    let _ = std::process::Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(path).spawn();
 }
 
 #[cfg(test)]

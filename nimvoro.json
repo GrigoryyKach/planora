@@ -64,7 +64,8 @@
   "asset": "Planora-win-x64.zip",
   "platforms": [
     "windows",
-    "linux"
+    "linux",
+    "macos"
   ],
   "requirements": [
     "Windows 10/11 x64"
@@ -182,5 +183,12 @@
         "requirements": "Linux x86_64 (X11 або Wayland) з GTK 3 і libayatana-appindicator3 (значок у треї; у GNOME потрібне розширення AppIndicator), xdg-desktop-portal (діалоги файлів), службою сповіщень і xdg-utils"
       }
     }
+  },
+  "macos": {
+    "asset": "Planora-macos-arm64.tar.gz",
+    "exe": "Planora.app",
+    "requirements": [
+      "macOS · Apple Silicon"
+    ]
   }
 }

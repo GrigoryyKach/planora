@@ -91,6 +91,8 @@ fn tag_shortcut() -> windows::core::Result<()> {
 /// Linux needs no notification identity.
 #[cfg(not(windows))]
 pub fn register_identity() -> bool {
+    #[cfg(target_os = "macos")]
+    let _ = mac_notification_sys::set_application("local.planora");
     true
 }
 
@@ -112,7 +114,7 @@ pub fn toast(title: &str, body: &str, icon_png: &std::path::Path, task_id: Optio
 }
 
 /// Shows one desktop notification (freedesktop notification service). Clicking it opens the task.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn toast(title: &str, body: &str, icon_png: &std::path::Path, task_id: Option<String>) -> Result<(), String> {
     let handle = notify_rust::Notification::new()
         .appname("Planora")
@@ -256,4 +258,20 @@ fn continue_after_fire(g: &mut Shared, now: NaiveDateTime) {
     if g.last_tick < now {
         g.last_tick = now;
     }
+}
+
+#[cfg(target_os = "macos")]
+pub fn toast(title: &str, body: &str, _: &std::path::Path, task_id: Option<String>) -> Result<(), String> {
+    use mac_notification_sys::{Notification, NotificationResponse};
+    let (title, body) = (title.to_owned(), body.to_owned());
+    std::thread::Builder::new().name("planora-reminder".into()).spawn(move || {
+        match Notification::new().title(&title).message(&body).default_sound().wait_for_click(true).send() {
+            Ok(NotificationResponse::Click | NotificationResponse::ActionButton(_)) => {
+                crate::platform::show_main_window();
+                bus::push(task_id.map(Cmd::OpenTask).unwrap_or(Cmd::Show));
+            }
+            Err(err) => eprintln!("Planora notification: {err}"),
+            _ => {}
+        }
+    }).map(|_| ()).map_err(|e| e.to_string())
 }

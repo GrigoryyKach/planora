@@ -73,7 +73,7 @@ impl App {
         let narrow = ui.available_width() < 560.0;
         let rect = ui.allocate_exact_size(vec2(if narrow { 36.0 } else { 128.0 }, Btn::Primary.height()), Sense::hover()).0;
         let label = if narrow { "+" } else { t.new_task };
-        if theme::button_at(ui, rect, ui.scope_id().with("new-task"), label, Btn::Primary, p).on_hover_text(format!("{} (Ctrl+N)", t.new_task)).clicked() {
+        if theme::button_at(ui, rect, ui.scope_id().with("new-task"), label, Btn::Primary, p).on_hover_text(format!("{} ({}N)", t.new_task, if cfg!(target_os="macos") { "⌘" } else { "Ctrl+" })).clicked() {
             self.open_quick_add(None);
         }
         if let Some(target) = export {
@@ -88,7 +88,7 @@ impl App {
                 self.dialog = Some(super::Dialog::export_new(self, scope));
             }
         }
-        if !narrow && widgets::icon_button(ui, Icon::Search, 34.0, p).on_hover_text(format!("{} (Ctrl+F)", t.search)).clicked() {
+        if !narrow && widgets::icon_button(ui, Icon::Search, 34.0, p).on_hover_text(format!("{} ({}F)", t.search, if cfg!(target_os="macos") { "⌘" } else { "Ctrl+" })).clicked() {
             self.dialog = Some(super::Dialog::Search { query: String::new(), focus: true });
         }
         if with_filter {

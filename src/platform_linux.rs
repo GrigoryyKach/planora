@@ -96,10 +96,12 @@ pub fn main_window_visible() -> bool {
 // ───────────────────────── autostart ─────────────────────────
 
 fn autostart_file() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") { return Some(dirs::home_dir()?.join("Library/LaunchAgents/local.planora.plist")); }
     dirs::config_dir().map(|d| d.join("autostart").join("planora.desktop"))
 }
 
 /// A `.desktop` `Exec` value: the path in double quotes with the reserved characters escaped.
+#[cfg(not(target_os = "macos"))]
 fn exec_quote(path: &str) -> String {
     let mut s = String::from("\"");
     for c in path.chars() {
@@ -112,6 +114,7 @@ fn exec_quote(path: &str) -> String {
     s
 }
 
+#[cfg(not(target_os = "macos"))]
 fn entry(exe: &str) -> String {
     format!(
         "[Desktop Entry]\nType=Application\nName=Planora\nComment=A local planner with reminders\nExec={} --minimized\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
@@ -121,7 +124,7 @@ fn entry(exe: &str) -> String {
 
 /// The real state of the file, not a remembered setting.
 pub fn autostart_enabled() -> bool {
-    autostart_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| t.lines().any(|l| l.starts_with("Exec=") && l.ends_with("--minimized")))
+    autostart_file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| if cfg!(target_os = "macos") { t.contains("<string>--minimized</string>") } else { t.lines().any(|l| l.starts_with("Exec=") && l.ends_with("--minimized")) })
 }
 
 /// Writes or removes `~/.config/autostart/planora.desktop` (`"<exe>" --minimized`). Returns whether it succeeded.
@@ -141,11 +144,27 @@ pub fn set_autostart(on: bool) -> bool {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn entry(exe: &str) -> String {
+    let path = exe.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!(r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Label</key><string>local.planora</string>
+<key>ProgramArguments</key><array><string>{path}</string><string>--minimized</string></array>
+<key>RunAtLoad</key><true/></dict></plist>"#)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_login_item() {
+        let xml = entry("/A & B/Planora");
+        assert!(xml.contains("<string>/A &amp; B/Planora</string><string>--minimized</string>"));
+    }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn autostart_entry_quotes_the_path() {
         let e = entry("/opt/my apps/Planora");
         assert!(e.contains("Exec=\"/opt/my apps/Planora\" --minimized\n"));
