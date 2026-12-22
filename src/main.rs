@@ -25,9 +25,9 @@ mod support;
 mod theme;
 #[allow(dead_code)]
 mod update_ui;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod tray;
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "tray_linux.rs"]
 mod tray;
 

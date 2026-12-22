@@ -26,7 +26,7 @@ winreg = "0.56.0"
 windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "Win32_System_Variant"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_Security"] }
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 eframe = { version = "0.37.0", default-features = false, features = ["x11", "wayland"] }
 libc = "0.2"
 gtk = "0.18"
@@ -37,3 +37,7 @@ notify-rust = "4"
 opt-level = 3
 strip = true
 lto = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+mac-notification-sys = "0.6.15"

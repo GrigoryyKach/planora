@@ -247,7 +247,7 @@ impl App {
             ui.add_space(14.0);
             let f = super::dialogs::footer(ui, self, p, None, &[t.close, t.show_in_folder], t.open, true);
             if f.primary {
-                let _ = std::process::Command::new(if cfg!(windows) { "explorer.exe" } else { "xdg-open" }).arg(&path).spawn();
+                let _ = std::process::Command::new(if cfg!(windows) { "explorer.exe" } else if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(&path).spawn();
                 close = true;
             }
             match f.secondary {
@@ -257,7 +257,7 @@ impl App {
                     // No portable "select this file" on Linux: open the folder that holds it.
                     #[cfg(not(windows))]
                     if let Some(dir) = path.parent() {
-                        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+                        let _ = std::process::Command::new(if cfg!(target_os="macos") { "/usr/bin/open" } else { "xdg-open" }).arg(dir).spawn();
                     }
                     close = true;
                 }

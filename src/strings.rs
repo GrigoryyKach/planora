@@ -65,7 +65,7 @@ strings! {
         coming_up: "Coming up", "Ближайшие дни", "Найближчі дні";
         overdue: "Overdue", "Просрочено", "Прострочено";
         nothing_today: "Nothing planned for today", "На сегодня ничего не запланировано", "На сьогодні нічого не заплановано";
-        nothing_today_hint: "Press Ctrl+N to add a task", "Нажмите Ctrl+N, чтобы добавить задачу", "Натисніть Ctrl+N, щоб додати завдання";
+        nothing_today_hint: if cfg!(target_os="macos") { "Press ⌘N to add a task" } else { "Press Ctrl+N to add a task" }, if cfg!(target_os="macos") { "Нажмите ⌘N, чтобы добавить задачу" } else { "Нажмите Ctrl+N, чтобы добавить задачу" }, if cfg!(target_os="macos") { "Натисніть ⌘N, щоб додати завдання" } else { "Натисніть Ctrl+N, щоб додати завдання" };
         nothing_on_day: "Nothing on this day yet", "На этот день пока ничего нет", "На цей день поки нічого немає";
         add_on_day: "Add task on this day", "Добавить задачу на этот день", "Додати завдання на цей день";
         added_to: "Task added to {where}", "Задача добавлена: {where}", "Завдання додано: {where}";
