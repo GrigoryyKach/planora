@@ -1,7 +1,7 @@
 name: Release
 
-# Builds the Windows and Linux binaries and publishes one GitHub Release when a vX.Y.Z tag is pushed.
-# The NIMVORO launcher downloads Planora-win-x64.zip (Windows) or Planora-linux-x64.tar.gz (Linux) from the release (names set in nimvoro.json).
+# Builds the Windows, Linux and macOS (Apple Silicon) binaries and publishes one GitHub Release when a vX.Y.Z tag is pushed.
+# The NIMVORO launcher downloads Planora-win-x64.zip (Windows), Planora-linux-x64.tar.gz (Linux) or Planora-macos-arm64.tar.gz (macOS) from the release (names set in nimvoro.json).
 on:
   push:
     tags: ["v*"]
@@ -92,8 +92,59 @@ jobs:
           name: linux
           path: Planora-linux-x64.tar.gz
 
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version matches the tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          v=$(grep -m1 -E '^version\s*=' Cargo.toml | sed -E 's/.*"(.+)".*/\1/')
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$v" ]; then
+            echo "Tag $REF_NAME does not match version $v"
+            exit 1
+          fi
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Tests
+        run: cargo test --release
+
+      - name: Build and package
+        run: bash package-macos.sh
+
+      - name: Smoke test
+        run: |
+          tmp=$(mktemp -d)
+          tar -xzf target/release/Planora-macos-arm64.tar.gz -C "$tmp"
+          codesign --verify --strict "$tmp/Planora.app"
+          export PLANORA_DATA_DIR="$tmp/data"
+          "$tmp/Planora.app/Contents/MacOS/Planora" > "$tmp/planora.log" 2>&1 &
+          pid=$!
+          sleep 8
+          if ! kill -0 "$pid" 2>/dev/null; then echo "::error::Planora exited"; cat "$tmp/planora.log"; exit 1; fi
+          screencapture -x macos-smoke.png || echo "no screenshot"
+          kill "$pid"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/release/Planora-macos-arm64.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-smoke
+          path: macos-smoke.png
+          if-no-files-found: ignore
+
   publish:
-    needs: [windows, linux]
+    needs: [windows, linux, macos]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
@@ -113,4 +164,4 @@ jobs:
           if [[ "$tag" != v* ]]; then
             tag="v$(grep -m1 -E '^version\s*=' Cargo.toml | sed -E 's/.*"(.+)".*/\1/')"
           fi
-          gh release create "$tag" dist/Planora-win-x64.zip dist/Planora-linux-x64.tar.gz --title "Planora $tag" --generate-notes --verify-tag
+          gh release create "$tag" dist/Planora-win-x64.zip dist/Planora-linux-x64.tar.gz dist/Planora-macos-arm64.tar.gz --title "Planora $tag" --generate-notes --verify-tag

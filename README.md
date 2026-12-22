@@ -1,6 +1,6 @@
 # Planora
 
-A calm, local planner for tasks, projects and your calendar, for Windows and Linux. It works fully offline, with no account and no cloud. Part of the [NIMVORO](https://github.com/GrigoryyKach/nimvoro) suite.
+A calm, local planner for tasks, projects and your calendar, for Windows, Linux and macOS (Apple Silicon). It works fully offline, with no account and no cloud. Part of the [NIMVORO](https://github.com/GrigoryyKach/nimvoro) suite.
 
 ![Calendar](assets/screenshots/1.png)
 
@@ -46,7 +46,7 @@ The sidebar is the main navigation: Today, Calendar, each profile's Inbox and pr
 
 ## Data and backups
 
-Everything is stored in `%APPDATA%\Planora\` on Windows and `~/.config/Planora/` on Linux:
+Everything is stored in `%APPDATA%\Planora\` on Windows, `~/.config/Planora/` on Linux and `~/Library/Application Support/Planora/` on macOS:
 
 | File | Content |
 |---|---|
@@ -93,6 +93,20 @@ cargo build --release
 - **Wayland.** The window position cannot be restored (the compositor decides), and hiding/showing the window goes through the compositor. Not verified on a live Wayland session.
 - **PDF export** is the same as on Windows; the save dialog goes through `xdg-desktop-portal`.
 
+### macOS
+
+Apple Silicon (M1 or newer) only; there is no Intel build.
+
+**Install.** The recommended way is the NIMVORO launcher. If you download `Planora-macos-arm64.tar.gz` from the release in a browser instead, unpack it, move `Planora.app` to Applications and open it. The app is signed ad hoc and not notarised, so macOS blocks the first start: open **System Settings → Privacy & Security** and press **Open Anyway**.
+
+**What differs on a Mac:**
+
+- The tray icon is in the menu bar: a click opens the window, the menu is on the right click.
+- Shortcuts use `⌘` where the table above says `Ctrl`, and `Option` where it says `Alt`.
+- Reminders are macOS notifications (allow them for Planora); clicking one opens the task.
+- **Autostart** (Settings) writes `~/Library/LaunchAgents/local.planora.plist` with `--minimized`.
+- There is no one-click self-update: update through the NIMVORO launcher, or download the new archive from the release page that the Update button opens.
+
 ## Notifications (Windows)
 
 Windows shows toasts only for an app identity that belongs to a Start-menu shortcut. Planora adds the identity `Planora.App` to `Start Menu\Programs\Planora.lnk` (it creates the shortcut if the launcher has not, and leaves an existing one untouched apart from the identity). If that fails, notifications go out under the Windows PowerShell identity instead. Notifications use WinRT toasts, not tray balloons.
@@ -114,7 +128,7 @@ cargo build --release   # target\release\Planora.exe (target/release/Planora on 
 cargo test
 ```
 
-Locally the GNU toolchain is used; CI (`.github/workflows/release.yml`) builds with MSVC (Windows job) and on Ubuntu 22.04 (Linux job) when a `vX.Y.Z` tag is pushed and publishes `Planora-win-x64.zip` and `Planora-linux-x64.tar.gz` in one release.
+Locally the GNU toolchain is used; CI (`.github/workflows/release.yml`) builds with MSVC (Windows job) and on Ubuntu 22.04 (Linux job) and on macOS (arm64 job, `package-macos.sh`) when a `vX.Y.Z` tag is pushed and publishes `Planora-win-x64.zip`, `Planora-linux-x64.tar.gz` and `Planora-macos-arm64.tar.gz` in one release.
 
 Other tools: `tools/subset_fonts.py` re-subsets the bundled font.
 
@@ -128,6 +142,6 @@ If you find this app useful, you can support its development: <https://donatello
 
 ## Updates
 
-Without the launcher, the **Update** button updates the app by itself: it downloads the release archive from GitHub, checks its SHA-256 against the digest GitHub publishes for the asset, swaps the files (the old ones become `*.old`, are removed on the next start, and any failure rolls back) and restarts. If the app folder is not writable, the release page opens instead. Settings and the launcher language marker are never replaced.
+On Windows and Linux, without the launcher, the **Update** button updates the app by itself: it downloads the release archive from GitHub, checks its SHA-256 against the digest GitHub publishes for the asset, swaps the files (the old ones become `*.old`, are removed on the next start, and any failure rolls back) and restarts. If the app folder is not writable, the release page opens instead. Settings and the launcher language marker are never replaced.
 
 Interface icons are from [Lucide](https://lucide.dev) (ISC licence, `assets/fonts/LICENSE-lucide.txt`): `assets/fonts/lucide.ttf` is the official `lucide-static` 1.88.0 font cut down to the glyphs of the NIMVORO suite (`src/lucide.rs` lists them, `tools/subset_lucide.py` builds the font).
