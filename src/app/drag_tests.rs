@@ -1172,3 +1172,22 @@ fn the_report_holds_no_mention_or_address() {
     let all = format!("{:?}", doc.groups.iter().flat_map(|g| g.tasks.iter().map(|t| &t.title)).collect::<Vec<_>>());
     assert!(all.contains("Home") && !all.contains('@') && !all.contains("task:"), "{all}");
 }
+
+#[test]
+fn tray_and_day_panel_add_a_task_even_on_the_ideas_tab() {
+    let mut h = H::new(mixed(), |_| {});
+    h.click_on("list-tab-1");
+    let ctx = h.ctx.clone();
+    // Only this test starts the bus, and only the real update loop drains it.
+    crate::bus::init(ctx.clone());
+    crate::bus::push(crate::bus::Cmd::NewTask);
+    h.app.handle_commands(&ctx);
+    assert!(matches!(h.app.dialog, Some(Dialog::QuickAdd { idea: false, date: None, .. })));
+
+    h.app.dialog = None;
+    h.app.day_panel = Some(h.app.today);
+    h.frames(3);
+    let add = h.app.s().add_on_day;
+    h.click_on(&format!("footer-primary-{add}"));
+    assert!(matches!(h.app.dialog, Some(Dialog::QuickAdd { idea: false, date: Some(d), .. }) if d == h.app.today));
+}
