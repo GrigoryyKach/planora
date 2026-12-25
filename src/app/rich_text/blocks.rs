@@ -470,6 +470,7 @@ mod tests {
     fn plain_text_has_no_marks() {
         let md = "# Title\n\nSome **bold**, *italic*, ~~gone~~ and `code` with [a link](https://example.com).\n\n- one\n- [x] two\n\n1. first\n\n![](attachments/t/a.png)";
         assert_eq!(plain_text(md), "Title\nSome bold, italic, gone and code with a link.\n• one\n[x] two\n1. first\n[image]");
+        assert_eq!(plain_text("see [@Plan](task:abc) now"), "see @Plan now");
     }
 
     #[test]

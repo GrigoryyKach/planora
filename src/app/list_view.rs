@@ -452,7 +452,7 @@ impl App {
             // Input and button together are as wide as the tabs above.
             let btn = ui.painter().layout_no_wrap(t.add.to_string(), theme::medium(14.0), p.text).size().x + 24.0;
             let w = (ui.available_width() - btn - ui.spacing().item_spacing.x).max(60.0);
-            let resp = widgets::input(ui, &mut text, if self.ideas_tab { t.add_idea_hint } else { t.add_task_hint }, w - 24.0);
+            let resp = widgets::input(ui, &mut text, if self.ideas_tab { t.add_idea_hint } else { t.add_task_hint }, w);
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             widgets::rec(ui, "inline-add", resp.rect);
             let click = widgets::btn(ui, t.add, Btn::Secondary, p).clicked();

@@ -4,7 +4,10 @@
 //!
 //! * `PLANORA_SIZE=900x600`: the window size (the usual minimum is lifted).
 //! * `PLANORA_OPEN=<task title>`: opens the task page.
-//! * `PLANORA_NAV=<project name>`: shows a project list.
+//! * `PLANORA_NAV=<project name>` or `inbox:work` / `inbox:personal`: shows a list.
+//! * `PLANORA_TAB=ideas`: the "Ideas" tab of that list.
+//! * `PLANORA_TYPE=<text>`: typed into the description (egui events) after `PLANORA_FOCUS_DESC`.
+//! * `PLANORA_HOVER=<x>,<y>`: holds the pointer there (egui points).
 //! * `PLANORA_FOCUS_DESC=1`: puts the cursor in the description (the format bar shows).
 //! * `PLANORA_ZOOM=1.25`: interface scale on top of the system one (to check 125 / 150 %).
 //! * `PLANORA_SCROLL=<px>`: scrolls the page text down.
@@ -21,6 +24,9 @@ impl App {
         let (Some(_), Ok(out)) = (std::env::var_os("PLANORA_DATA_DIR"), std::env::var("PLANORA_SHOT")) else { return };
         let f = FRAME.fetch_add(1, Ordering::Relaxed) + 1;
         ctx.request_repaint();
+        // The screenshot window is usually not in front; show what a focused window would.
+        raw.focused = true;
+        raw.events.retain(|e| !matches!(e, egui::Event::WindowFocused(_)));
         if f == 1 {
             if let Some(z) = std::env::var("PLANORA_ZOOM").ok().and_then(|z| z.parse().ok()) {
                 ctx.set_zoom_factor(z);
@@ -36,7 +42,14 @@ impl App {
             if let Ok(name) = std::env::var("PLANORA_NAV") {
                 if let Some(id) = self.data.projects.iter().find(|p| p.name == name).map(|p| p.id.clone()) {
                     self.cfg.nav = Nav::Project(id);
+                } else if name == "inbox:work" {
+                    self.cfg.nav = Nav::Inbox(Profile::Work);
+                } else if name == "inbox:personal" {
+                    self.cfg.nav = Nav::Inbox(Profile::Personal);
                 }
+            }
+            if std::env::var("PLANORA_TAB").is_ok_and(|t| t == "ideas") {
+                self.ideas_tab = true;
             }
             if let Ok(title) = std::env::var("PLANORA_OPEN") {
                 if let Some(id) = self.data.tasks.iter().find(|t| t.title == title).map(|t| t.id.clone()) {
@@ -79,6 +92,16 @@ impl App {
                 pg.focus_description();
             }
         }
+        if f == 25 {
+            if let Ok(text) = std::env::var("PLANORA_TYPE") {
+                raw.events.push(egui::Event::Text(text));
+            }
+        }
+        if f >= 5 {
+            if let Some((x, y)) = std::env::var("PLANORA_HOVER").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?)))) {
+                raw.events.push(egui::Event::PointerMoved(egui::pos2(x, y)));
+            }
+        }
         if f == 45 {
             let path = out.clone();
             let ctx2 = ctx.clone();
@@ -96,6 +119,5 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             self.quitting = true;
         }
-        let _ = raw;
     }
 }

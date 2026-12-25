@@ -156,6 +156,22 @@ task("work", "Invoice the client", None, deadline=day(0), priority="high", statu
 task("work", "Update the wiki", None, scheduled=day(5), status="cancelled")
 task("work", "Quarterly review", None, scheduled=day(14), time="15:00:00", status="backlog")
 
+# Ideas: in a project (one with subtasks) and in the Inbox. They stay out of Today, the calendar and reminders.
+dark = task("work", "Dark mode for the site", web, idea=True, priority="medium", description="Follow the system theme.")
+sub(dark, "Pick the colours", idea=True)
+sub(dark, "Check the screenshots on dark", idea=True)
+task("work", "Short product video", web, idea=True)
+task("work", "Referral programme", web, idea=True, priority="low", deadline=day(30))
+task("work", "Customer newsletter", web, idea=True)
+task("work", "Try a four day week", None, idea=True)
+task("personal", "Cycle along the coast", None, idea=True, priority="medium")
+task("personal", "Learn to bake bread", None, idea=True)
+
+# Mentions, one of them of a task that is in the Trash.
+gone = make("work", "Old moodboard", web)
+copy["description"] = copy["description"].replace(
+    "## Goal\n", f"Waits for [@Design review]({'task:'}{tasks[11]['id']}) and builds on [@{dark['title']}](task:{dark['id']}); [@Old moodboard](task:{gone['id']}) is dropped.\n\n## Goal\n")
+
 for t in tasks:
     if t["status"] == "done":
         t["completed_at"] = now
@@ -172,13 +188,15 @@ def trashed(days_ago, root, subs=(), project_name=None, parent_title=None):
 
 old_board = make("work", "Redo the old moodboard", web, status="todo", priority="low")
 trashed(1, old_board, project_name="Website launch")
+trashed(1, gone, project_name="Website launch")
 permit = make("personal", "Renew the parking permit", None, deadline=day(3), priority="medium")
 trashed(2, permit)
 venue = make("work", "Book the team offsite venue", plan, status="todo", priority="medium", deadline=day(20))
 trashed(4, venue, [make("work", "Compare three venues", plan, parent_id=venue["id"], status="done"),
                    make("work", "Ask about catering", plan, parent_id=venue["id"], status="todo")], project_name="Q4 planning")
+trashed(5, make("work", "Podcast about the launch", web, idea=True), project_name="Website launch")
 trashed(6, make("personal", "Check reviews", reno, parent_id="gone", status="todo"), project_name="Home renovation", parent_title="Book the electrician")
 
 with open(os.path.join(folder, "data.json"), "w", encoding="utf-8") as f:
-    json.dump({"version": 4, "projects": projects, "tasks": tasks, "trash": trash}, f, indent=2)
+    json.dump({"version": 5, "projects": projects, "tasks": tasks, "trash": trash}, f, indent=2)
 print("wrote", os.path.join(folder, "data.json"))
