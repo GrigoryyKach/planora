@@ -24,8 +24,10 @@ A calm, local planner for tasks, projects and your calendar, for Windows, Linux 
 - **Search.** `Ctrl+F` searches all tasks by title and description.
 - **Backup.** Autosave, one automatic backup per day (the last 14 are kept), JSON export and import, and restore from the backup list in Settings.
 
-![Project view with an expanded parent task](assets/screenshots/2.png)
-![Task page with a rich description and subtasks](assets/screenshots/3.png)
+![Project view with Tasks and Ideas tabs and an expanded parent task](assets/screenshots/2.png)
+![Task page with a rich description, mentions of other tasks and subtasks](assets/screenshots/3.png)
+![Ideas tab of a project with an expanded idea](assets/screenshots/7.png)
+![List of tasks and ideas opened by typing @ in a description](assets/screenshots/8.png)
 ![Trash](assets/screenshots/5.png)
 ![Delete confirmation](assets/screenshots/6.png)
 
