@@ -190,6 +190,9 @@ strings! {
         fmt_image: "Image", "Картинка", "Зображення";
         image_missing: "Image not found", "Картинка не найдена", "Зображення не знайдено";
         image_open: "Open in the viewer", "Открыть в просмотрщике", "Відкрити в переглядачі";
+        image_copy: "Copy image", "Копировать картинку", "Копіювати зображення";
+        image_copied: "Image copied", "Картинка скопирована", "Зображення скопійовано";
+        image_copy_failed: "Could not copy the image", "Не удалось скопировать картинку", "Не вдалося скопіювати зображення";
         image_remove: "Remove image", "Удалить картинку", "Видалити зображення";
         image_too_big: "The image is larger than 20 MB", "Картинка больше 20 МБ", "Зображення більше 20 МБ";
         image_failed: "Could not add the image", "Не удалось добавить картинку", "Не вдалося додати зображення";

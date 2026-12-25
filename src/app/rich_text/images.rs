@@ -177,6 +177,13 @@ pub fn gone_for_good(before: &[String], data: &Data) -> Vec<String> {
 
 // ───────────────────────── showing ─────────────────────────
 
+/// The pixels of a picture file, in full size.
+pub fn read_pixels(path: &Path) -> Option<ColorImage> {
+    let rgba = image::open(path).ok()?.to_rgba8();
+    let size = [rgba.width() as usize, rgba.height() as usize];
+    Some(ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()))
+}
+
 #[derive(Clone)]
 pub enum Tex {
     Loading,
@@ -210,14 +217,9 @@ impl ImageCache {
         map.insert(path.to_path_buf(), Tex::Loading);
         let (cache, ctx, path) = (self.clone(), ctx.clone(), path.to_path_buf());
         std::thread::spawn(move || {
-            let tex = match image::open(&path) {
-                Ok(img) => {
-                    let rgba = img.to_rgba8();
-                    let size = [rgba.width() as usize, rgba.height() as usize];
-                    let color = ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-                    Tex::Ready(ctx.load_texture(path.to_string_lossy(), color, TextureOptions::LINEAR))
-                }
-                Err(_) => Tex::Failed,
+            let tex = match read_pixels(&path) {
+                Some(color) => Tex::Ready(ctx.load_texture(path.to_string_lossy(), color, TextureOptions::LINEAR)),
+                None => Tex::Failed,
             };
             cache.map.lock().unwrap_or_else(|e| e.into_inner()).insert(path, tex);
             ctx.request_repaint();

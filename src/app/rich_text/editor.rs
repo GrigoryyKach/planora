@@ -288,7 +288,7 @@ impl RichEditor {
         let mut acts: Vec<Act> = Vec::new();
         for idx in 0..self.blocks.len() {
             match self.blocks[idx].kind {
-                Kind::Image => self.image_block(ui, p, env, idx, &mut acts),
+                Kind::Image => self.image_block(ui, p, env, idx, &mut acts, out),
                 Kind::Rule => self.rule_block(ui, p, idx, &mut acts),
                 _ => self.text_block(ui, p, env, idx, nums[idx], single_empty),
             }
@@ -546,7 +546,7 @@ impl RichEditor {
         }
     }
 
-    fn image_block(&mut self, ui: &mut Ui, p: &Pal, env: &Env, idx: usize, acts: &mut Vec<Act>) {
+    fn image_block(&mut self, ui: &mut Ui, p: &Pal, env: &Env, idx: usize, acts: &mut Vec<Act>, out: &mut Vec<String>) {
         let ctx = ui.ctx().clone();
         let id = self.blocks[idx].id;
         let rel = self.blocks[idx].text.clone();
@@ -582,13 +582,17 @@ impl RichEditor {
         if self.selected == Some(id) {
             ui.painter().rect_stroke(rect.expand(1.0), theme::R_CARD as f32, Stroke::new(2.0, p.accent), StrokeKind::Outside);
         }
-        let over = ui.rect_contains_pointer(rect);
         let mut buttons: Vec<(Icon, &str)> = vec![(Icon::Trash2, env.t.image_remove)];
         if matches!(tex, Tex::Ready(_)) {
             buttons.insert(0, (Icon::ExternalLink, env.t.image_open));
+            buttons.insert(0, (Icon::Copy, env.t.image_copy));
         }
-        if over || (self.selected == Some(id) && matches!(tex, Tex::Failed)) {
-            let mut x = rect.right() - 8.0;
+        // A narrow picture cannot hold the buttons: they start at its left edge and reach past its right one, and
+        // count as part of the picture so that they stay while the pointer is on them.
+        let right = (rect.right() - 8.0).max(rect.left() + 34.0 * buttons.len() as f32);
+        let strip = Rect::from_min_max(pos2(rect.left(), rect.top()), pos2(right.max(rect.right()), rect.top() + 40.0));
+        if ui.rect_contains_pointer(rect) || ui.rect_contains_pointer(strip) || (self.selected == Some(id) && matches!(tex, Tex::Failed)) {
+            let mut x = right;
             for (icon, tip) in buttons.iter().rev() {
                 let r = Rect::from_min_size(pos2(x - 28.0, rect.top() + 8.0), vec2(28.0, 28.0));
                 x -= 34.0;
@@ -596,9 +600,19 @@ impl RichEditor {
                 let a = if b.hovered() { 215 } else { 160 };
                 ui.painter().rect_filled(r, theme::R_CONTROL as f32, Color32::from_black_alpha(a));
                 widgets::icon(ui.painter(), *icon, r.center(), 16.0, Color32::WHITE);
+                widgets::rec(ui, &format!("image-{id}-{}", icon.name()), r);
                 if b.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(*tip).clicked() {
                     if *icon == Icon::Trash2 {
                         acts.push(Act::Remove(idx));
+                    } else if *icon == Icon::Copy {
+                        // The file itself, in full size: the texture on screen may be scaled.
+                        match abs.as_ref().and_then(|a| images::read_pixels(a)) {
+                            Some(img) => {
+                                ctx.copy_image(img);
+                                out.push(env.t.image_copied.to_string());
+                            }
+                            None => out.push(env.t.image_copy_failed.to_string()),
+                        }
                     } else if let Some(a) = &abs {
                         images::open_in_viewer(a);
                     }
@@ -620,6 +634,9 @@ mod tests {
         dir: std::path::PathBuf,
         time: f64,
         pub md: Option<String>,
+        /// What egui was asked to copy, and the messages the editor showed.
+        copied: Vec<egui::OutputCommand>,
+        toasts: Vec<String>,
     }
 
     impl H {
@@ -628,7 +645,7 @@ mod tests {
             theme::install(&ctx, theme::ThemeMode::Dark);
             let dir = std::env::temp_dir().join(format!("planora-rich-{}", crate::model::new_id()));
             std::fs::create_dir_all(&dir).unwrap();
-            let mut h = H { ctx, ed: RichEditor::new("task1", md), dir, time: 0.0, md: None };
+            let mut h = H { ctx, ed: RichEditor::new("task1", md), dir, time: 0.0, md: None, copied: Vec::new(), toasts: Vec::new() };
             h.frame(vec![]);
             h
         }
@@ -640,15 +657,16 @@ mod tests {
             let ed = &mut self.ed;
             let dir = self.dir.clone();
             let mut md = None;
+            let toasts = &mut self.toasts;
             let mut output = self.ctx.run_ui(raw, |ui| {
                 let p = Pal::dark();
                 let env = Env { t: crate::strings::TABLE.get(crate::i18n::Lang::En), dir: &dir, task_id: "task1" };
-                let mut toasts = Vec::new();
-                if let Some(m) = ed.show(ui, &p, &env, &mut toasts) {
+                if let Some(m) = ed.show(ui, &p, &env, toasts) {
                     md = Some(m);
                 }
             });
             output.textures_delta.clear();
+            self.copied.append(&mut output.platform_output.commands);
             if md.is_some() {
                 self.md = md;
             }
@@ -793,6 +811,97 @@ mod tests {
         h.key(Key::Backspace, Modifiers::NONE);
         assert_eq!(h.ed.blocks.len(), 2);
         assert_eq!(h.current(), "before\n\n after");
+    }
+
+    /// Where `widgets::rec` saw a picture button, if the last frame drew it.
+    fn seen(h: &H, name: &str) -> Option<egui::Pos2> {
+        let last = h.ctx.cumulative_pass_nr();
+        h.ctx.data(|d| d.get_temp::<(Rect, u64)>(Id::unique(("test-rect", name.to_string())))).filter(|(_, n)| *n + 1 >= last).map(|(r, _)| r.center())
+    }
+
+    fn click(h: &mut H, pos: egui::Pos2) {
+        let button = |pressed| Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        h.frame(vec![Event::PointerMoved(pos)]);
+        h.frame(vec![button(true)]);
+        h.frame(vec![button(false)]);
+        h.frames(2);
+    }
+
+    /// Hovers the picture of block `n` and clicks its button.
+    fn click_picture(h: &mut H, n: usize, icon: Icon) {
+        let id = h.ed.blocks[n].id;
+        let area = h.ctx.read_response(Id::unique(("planora-image", "task1", id))).expect("picture").rect;
+        h.frame(vec![Event::PointerMoved(area.center())]);
+        h.frames(2);
+        let pos = seen(h, &format!("image-{id}-{}", icon.name())).expect("button shown on hover");
+        click(h, pos);
+    }
+
+    fn picture(dir: &Path, name: &str, w: u32, h: u32, rgba: [u8; 4]) -> String {
+        let folder = images::task_dir(dir, "task1");
+        std::fs::create_dir_all(&folder).unwrap();
+        image::RgbaImage::from_pixel(w, h, image::Rgba(rgba)).save(folder.join(name)).unwrap();
+        images::rel_path("task1", name)
+    }
+
+    fn with_pictures() -> H {
+        let mut h = H::new("");
+        let a = picture(&h.dir, "a.png", 40, 24, [200, 10, 20, 255]);
+        let b = picture(&h.dir, "b.png", 30, 18, [10, 200, 20, 255]);
+        h.ed = RichEditor::new("task1", &format!("![]({a})\n\n![]({b})"));
+        // Pictures are decoded on a worker thread.
+        for _ in 0..200 {
+            h.frame(vec![]);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let ready = [&a, &b].iter().all(|rel| matches!(ImageCache::of(&h.ctx).get(&h.ctx, &images::resolve(&h.dir, rel).unwrap()), Tex::Ready(_)));
+            if ready {
+                break;
+            }
+        }
+        h.frames(3);
+        h
+    }
+
+    fn copied_images(h: &H) -> Vec<([usize; 2], Color32)> {
+        h.copied.iter().filter_map(|c| if let egui::OutputCommand::CopyImage(i) = c { Some((i.size, i.pixels[0])) } else { None }).collect()
+    }
+
+    #[test]
+    fn copy_puts_the_clicked_picture_on_the_clipboard_and_nothing_else() {
+        let mut h = with_pictures();
+        let before = h.current();
+        click_picture(&mut h, 1, Icon::Copy);
+        assert_eq!(copied_images(&h), [([30, 18], Color32::from_rgb(10, 200, 20))]);
+        assert_eq!(h.current(), before, "nothing is removed");
+        assert!(!h.copied.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))));
+        assert_eq!(h.toasts, ["Image copied"]);
+        h.copied.clear();
+        click_picture(&mut h, 0, Icon::Copy);
+        assert_eq!(copied_images(&h), [([40, 24], Color32::from_rgb(200, 10, 20))]);
+    }
+
+    #[test]
+    fn a_picture_file_that_is_gone_is_reported() {
+        let mut h = with_pictures();
+        let first = images::resolve(&h.dir, &h.ed.blocks[0].text).unwrap();
+        // The texture stays on screen; the file disappears under it.
+        let id = h.ed.blocks[0].id;
+        let area = h.ctx.read_response(Id::unique(("planora-image", "task1", id))).unwrap().rect;
+        h.frame(vec![Event::PointerMoved(area.center())]);
+        h.frames(2);
+        let pos = seen(&h, &format!("image-{id}-{}", Icon::Copy.name())).unwrap();
+        std::fs::write(&first, b"not a picture").unwrap();
+        click(&mut h, pos);
+        assert!(copied_images(&h).is_empty());
+        assert_eq!(h.toasts, ["Could not copy the image"]);
+    }
+
+    #[test]
+    fn trash_on_a_picture_still_removes_it() {
+        let mut h = with_pictures();
+        click_picture(&mut h, 0, Icon::Trash2);
+        assert_eq!(h.current(), "![](attachments/task1/b.png)");
+        assert!(copied_images(&h).is_empty());
     }
 
     #[test]
