@@ -66,7 +66,7 @@ fn key(d: &Done) -> (bool, Option<NaiveDate>) {
 /// projects A-Z, the Inbox last; in a group by completion date; subtasks under their parent.
 pub fn completed<'a>(data: &'a Data, range: Option<(NaiveDate, NaiveDate)>, filter: ProfileFilter, keep: impl Fn(&Task) -> bool) -> Vec<Group<'a>> {
     let mut groups: Vec<Group<'a>> = Vec::new();
-    let done = |t: &'a Task| completions(t, range).filter(|_| keep(t) && filter.allows(t.profile)).map(|(times, date)| Done { task: t, date, times });
+    let done = |t: &'a Task| completions(t, range).filter(|_| !t.idea && keep(t) && filter.allows(t.profile)).map(|(times, date)| Done { task: t, date, times });
     let group_of = |groups: &mut Vec<Group<'a>>, t: &Task| -> usize {
         let p = t.project_id.as_deref().and_then(|id| data.project(id));
         let id = p.map(|p| p.id.as_str());

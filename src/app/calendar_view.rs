@@ -72,9 +72,10 @@ impl App {
         // With the editor open there is little room: the button shrinks to "+" and labels go.
         let narrow = ui.available_width() < 560.0;
         let rect = ui.allocate_exact_size(vec2(if narrow { 36.0 } else { 128.0 }, Btn::Primary.height()), Sense::hover()).0;
-        let label = if narrow { "+" } else { t.new_task };
-        if theme::button_at(ui, rect, ui.scope_id().with("new-task"), label, Btn::Primary, p).on_hover_text(format!("{} ({}N)", t.new_task, if cfg!(target_os="macos") { "⌘" } else { "Ctrl+" })).clicked() {
-            self.open_quick_add(None);
+        let new = if self.ideas_tab { t.new_idea } else { t.new_task };
+        let label = if narrow { "+" } else { new };
+        if theme::button_at(ui, rect, ui.scope_id().with("new-task"), label, Btn::Primary, p).on_hover_text(format!("{} ({}N)", new, if cfg!(target_os="macos") { "⌘" } else { "Ctrl+" })).clicked() {
+            self.open_quick_add(None, self.ideas_tab);
         }
         if let Some(target) = export {
             let export_btn = widgets::btn(ui, t.export_pdf, Btn::Secondary, p);

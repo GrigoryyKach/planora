@@ -138,6 +138,46 @@ pub fn segmented(ui: &mut Ui, id: &str, labels: &[&str], selected: usize, colors
     picked
 }
 
+/// Height of the two big tabs above a list.
+pub const TABS_H: f32 = 44.0;
+
+/// Big tabs over the full width, equal parts, in the frame of [`segmented`]: an icon, a label and the number of
+/// open items. Returns the picked index.
+pub fn tabs(ui: &mut Ui, id: &str, items: &[(Icon, &str, usize)], selected: usize, p: &Pal) -> Option<usize> {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), TABS_H), Sense::hover());
+    ui.painter().rect(rect, 10.0, p.card, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    let w = (rect.width() - 8.0) / items.len() as f32;
+    let mut picked = None;
+    for (i, (ic, label, count)) in items.iter().enumerate() {
+        let r = Rect::from_min_size(pos2(rect.left() + 4.0 + w * i as f32, rect.top() + 4.0), vec2(w, TABS_H - 8.0));
+        let resp = ui.interact(r, ui.scope_id().with((id, i)), Sense::click());
+        rec(ui, &format!("{id}-{i}"), r);
+        let on = i == selected;
+        let t = theme::fade(ui, resp.id.with("hover"), resp.hovered() && !on);
+        // The active tab is an accent tint with an accent outline and accent text: seen at a glance in both themes.
+        if on {
+            ui.painter().rect(r, 6.0, theme::mix(p.card, p.accent, if p.dark { 0.18 } else { 0.10 }), Stroke::new(1.5, p.accent), StrokeKind::Inside);
+        } else if t > 0.0 {
+            ui.painter().rect_filled(r, 6.0, theme::alpha(p.raised, (t * 160.0) as u8));
+        }
+        let col = if on { p.accent } else { theme::mix(p.text2, p.text, t) };
+        let name = ui.painter().layout_no_wrap(label.to_string(), theme::medium(14.0), col);
+        let num = ui.painter().layout_no_wrap(count.to_string(), theme::mono(12.0), p.muted);
+        let total = 16.0 + 8.0 + name.size().x + 8.0 + num.size().x;
+        let mut x = r.center().x - total / 2.0;
+        icon(ui.painter(), *ic, pos2(x + 8.0, r.center().y), 16.0, col);
+        x += 24.0;
+        let y = |h: f32| r.center().y - h / 2.0;
+        let nw = name.size().x;
+        ui.painter().galley(pos2(x, y(name.size().y)), name, col);
+        ui.painter().galley(pos2(x + nw + 8.0, y(num.size().y)), num, p.muted);
+        if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
 /// Single-line text input in the suite style.
 pub fn input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> Response {
     ui.add(

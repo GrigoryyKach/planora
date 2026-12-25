@@ -446,9 +446,9 @@ mod tests {
         let (d, _) = load(&dir, "x");
         assert_eq!(fs::read_to_string(dir.join(DATA_FILE)).unwrap(), text);
         assert_eq!(fs::read_to_string(dir.join(BACKUP_DIR).join(pre_migration_name(3))).unwrap(), text);
-        assert_eq!(pre_migration_name(3), "before-schema-4-from-v3.json");
+        assert_eq!(pre_migration_name(3), "before-schema-5-from-v3.json");
         save(&dir, &d, day(12, 7)).unwrap();
-        assert_eq!(schema_of(&fs::read_to_string(dir.join(DATA_FILE)).unwrap()), 4);
+        assert_eq!(schema_of(&fs::read_to_string(dir.join(DATA_FILE)).unwrap()), 5);
         assert_eq!(fs::read_to_string(dir.join(BACKUP_DIR).join(pre_migration_name(3))).unwrap(), text);
         let _ = fs::remove_dir_all(dir);
     }
@@ -458,6 +458,36 @@ mod tests {
         assert_eq!(crate::model::Task::new(Profile::Work, "x", day(12, 7).and_hms_opt(9, 0, 0).unwrap()).status, crate::model::Status::Todo);
         let v4 = r#"{"version":4,"tasks":[{"id":"a","profile":"work","title":"t","status":"backlog","created":"2026-11-01T10:00:00","updated":"2026-11-01T10:00:00"}]}"#;
         assert_eq!(parse(v4).unwrap().tasks[0].status, crate::model::Status::Backlog);
+    }
+
+    #[test]
+    fn a_schema_4_file_opens_unchanged_and_is_copied_first() {
+        let dir = tmp("v4ideas");
+        let text = r#"{"version":4,"tasks":[{"id":"a","profile":"work","title":"t","created":"2026-11-01T10:00:00","updated":"2026-11-01T10:00:00"}]}"#;
+        fs::write(dir.join(DATA_FILE), text).unwrap();
+        let (d, o) = load(&dir, "x");
+        assert_eq!(o, LoadOutcome::Loaded);
+        assert!(!d.tasks[0].idea);
+        assert_eq!(fs::read_to_string(dir.join(BACKUP_DIR).join("before-schema-5-from-v4.json")).unwrap(), text);
+        save(&dir, &d, day(12, 7)).unwrap();
+        let saved = fs::read_to_string(dir.join(DATA_FILE)).unwrap();
+        assert_eq!(schema_of(&saved), 5);
+        assert!(!saved.contains("\"idea\""), "false is not written");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn ideas_survive_saving_the_daily_backup_and_an_export() {
+        let dir = tmp("ideas");
+        let mut d = sample();
+        d.tasks[0].idea = true;
+        save(&dir, &d, day(12, 7)).unwrap();
+        assert!(load(&dir, "x").0.tasks[0].idea);
+        let daily = fs::read_to_string(dir.join(BACKUP_DIR).join(backup_name(day(12, 7)))).unwrap();
+        assert!(parse(&daily).unwrap().tasks[0].idea);
+        // The JSON export and import are the whole data file.
+        assert_eq!(parse(&serde_json::to_string_pretty(&d).unwrap()).unwrap(), d);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

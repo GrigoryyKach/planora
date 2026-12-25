@@ -30,7 +30,11 @@ impl App {
         let days = self.cfg.trash_days;
         let (mut cancel, mut confirm) = (enter_pressed(ctx), false);
         let backdrop = modal(ctx, p, "del-task", 440.0, |ui: &mut Ui| {
-            let q = if task.parent_id.is_some() { t.delete_subtask_q } else { t.delete_task_q };
+            let q = match (task.parent_id.is_some(), task.idea) {
+                (true, _) => t.delete_subtask_q,
+                (false, true) => t.delete_idea_q,
+                (false, false) => t.delete_task_q,
+            };
             ui.label(RichText::new(q).font(theme::medium(18.0)).color(p.text));
             ui.add_space(10.0);
             title_line(ui, &task.title, p);
@@ -39,7 +43,8 @@ impl App {
                 theme::hint(ui, &i18n::plural(self.lang, subs, &t.subtasks_plural), p);
             }
             ui.add_space(8.0);
-            theme::hint(ui, &t.trash_note.replace("{n}", &days.to_string()), p);
+            let note = if task.idea { t.trash_note_idea } else { t.trash_note };
+            theme::hint(ui, &note.replace("{n}", &days.to_string()), p);
             ui.add_space(24.0);
             let f = destructive_footer(ui, p, t.cancel, t.delete);
             cancel |= f.cancel;
@@ -70,7 +75,8 @@ impl App {
             ui.add_space(2.0);
             theme::hint(ui, &i18n::plural(self.lang, open, &t.open_subtasks_plural), p);
             ui.add_space(24.0);
-            let f = footer(ui, self, p, None, &[t.cancel, t.only_the_task], t.complete_all, true);
+            let only_one = if task.idea { t.only_the_idea } else { t.only_the_task };
+            let f = footer(ui, self, p, None, &[t.cancel, only_one], t.complete_all, true);
             all |= f.primary;
             close |= f.secondary == Some(0);
             only |= f.secondary == Some(1);
@@ -157,13 +163,13 @@ impl App {
     /// "Make subtask of…": a searchable list of the tasks that can be the parent.
     pub(super) fn pick_parent(&mut self, ctx: &egui::Context, p: &Pal, id: String, mut query: String, focus: bool) -> Option<Dialog> {
         let t = self.s();
-        self.data.task(&id)?;
+        let idea = self.data.task(&id)?.idea;
         let q = query.trim().to_lowercase();
         let cands: Vec<(String, String)> = self
             .data
             .tasks
             .iter()
-            .filter(|c| c.parent_id.is_none() && self.data.can_make_subtask(&id, &c.id).is_ok())
+            .filter(|c| c.parent_id.is_none() && c.idea == idea && self.data.can_make_subtask(&id, &c.id).is_ok())
             .filter(|c| q.is_empty() || c.title.to_lowercase().contains(&q))
             .take(60)
             .map(|c| {
@@ -179,13 +185,14 @@ impl App {
         let backdrop = modal(ctx, p, "pick-parent", 480.0, |ui: &mut Ui| {
             ui.label(RichText::new(t.make_subtask).font(theme::medium(18.0)).color(p.text));
             ui.add_space(10.0);
-            let r = widgets::input(ui, &mut query, t.pick_parent_hint, ui.available_width());
+            let hint = if idea { t.pick_parent_idea_hint } else { t.pick_parent_hint };
+            let r = widgets::input(ui, &mut query, hint, ui.available_width());
             if focus {
                 r.request_focus();
             }
             ui.add_space(8.0);
             if cands.is_empty() {
-                theme::hint(ui, t.no_parent_candidates, p);
+                theme::hint(ui, if idea { t.no_idea_candidates } else { t.no_parent_candidates }, p);
             } else {
                 ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show(ui, |ui| {
                     for (cid, label) in &cands {
@@ -312,8 +319,13 @@ impl App {
 
         // Left side: the title, then where it came from, when it was deleted and how many subtasks went with it.
         let x = rect.left() + 18.0;
-        let g = fit_text(ui.painter(), &e.root().title, theme::reg(14.0), p.text, rx - x, None);
-        ui.painter().galley(pos2(x, cy - 18.0), g, p.text);
+        let mut tx = x;
+        if e.root().idea {
+            widgets::icon(ui.painter(), Icon::Lightbulb, pos2(x + 7.0, cy - 9.0), 14.0, p.muted);
+            tx += 20.0;
+        }
+        let g = fit_text(ui.painter(), &e.root().title, theme::reg(14.0), p.text, rx - tx, None);
+        ui.painter().galley(pos2(tx, cy - 18.0), g, p.text);
         let mut day = super::today_view::date_label(self, e.deleted_at.date());
         // "Deleted yesterday 19:43": the relative words read better in lower case inside a sentence.
         if (self.today - e.deleted_at.date()).num_days().abs() <= 1 {

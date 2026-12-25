@@ -78,7 +78,7 @@ pub fn items_in_range(
     now: NaiveDateTime,
 ) -> BTreeMap<NaiveDate, Vec<Item>> {
     let mut map: BTreeMap<NaiveDate, Vec<Item>> = BTreeMap::new();
-    for t in tasks.iter().filter(|t| filter.allows(t.profile)) {
+    for t in tasks.iter().filter(|t| !t.idea && filter.allows(t.profile)) {
         let mut push = |kind: ItemKind, date: NaiveDate, occ: NaiveDate| {
             let done = is_done_on(t, occ);
             if hide_done && done {
@@ -132,7 +132,7 @@ pub fn items_in_range(
 /// Open non-recurring tasks whose deadline has passed. Plan dates are not considered.
 pub fn overdue_items(tasks: &[Task], now: NaiveDateTime, filter: ProfileFilter) -> Vec<Item> {
     let mut out = Vec::new();
-    for t in tasks.iter().filter(|t| filter.allows(t.profile) && t.recurrence.is_none() && !t.is_closed()) {
+    for t in tasks.iter().filter(|t| !t.idea && filter.allows(t.profile) && t.recurrence.is_none() && !t.is_closed()) {
         let Some(d) = t.deadline else { continue };
         if deadline_passed(d, t.deadline_time, now) {
             out.push(Item {

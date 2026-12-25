@@ -124,6 +124,8 @@ pub struct App {
     pub selected: Option<String>,
     /// A task row dragged by its handle in the list.
     pub list_drag: Option<list_view::ListDrag>,
+    /// The "Ideas" tab of the Inbox or a project is shown. Not saved; another section starts on "Tasks".
+    pub ideas_tab: bool,
     pub dialog: Option<Dialog>,
     pub picker: Option<Picker>,
     pub toast: Option<Toast>,
@@ -246,6 +248,7 @@ impl App {
             editor: None,
             selected: None,
             list_drag: None,
+            ideas_tab: false,
             dialog,
             picker: None,
             toast: None,
@@ -334,8 +337,9 @@ impl App {
 
     // ───────────────────────── operations ─────────────────────────
 
-    pub fn add_task(&mut self, ctx: &egui::Context, profile: Profile, project: Option<String>, title: &str, date: Option<NaiveDate>) -> String {
+    pub fn add_task(&mut self, ctx: &egui::Context, profile: Profile, project: Option<String>, title: &str, date: Option<NaiveDate>, idea: bool) -> String {
         let mut t = Task::new(profile, title, self.now);
+        t.idea = idea;
         t.project_id = project;
         t.scheduled = date;
         let id = t.id.clone();
@@ -372,6 +376,7 @@ impl App {
     pub fn delete_task(&mut self, ctx: &egui::Context, id: &str) {
         let mut gone: Vec<String> = self.data.subtasks_of(id).iter().map(|t| t.id.clone()).collect();
         gone.push(id.to_string());
+        let idea = self.data.task(id).is_some_and(|t| t.idea);
         if self.data.trash_task(id, self.now) == 0 {
             return;
         }
@@ -382,7 +387,8 @@ impl App {
             self.selected = None;
         }
         let now = ctx.input(|i| i.time);
-        self.toast = Some(Toast { text: self.s().task_trashed.to_string(), undo: Some(Undo::Trash { entry: id.to_string() }), until: now + TRASH_TOAST_SECS });
+        let text = if idea { self.s().idea_trashed } else { self.s().task_trashed };
+        self.toast = Some(Toast { text: text.to_string(), undo: Some(Undo::Trash { entry: id.to_string() }), until: now + TRASH_TOAST_SECS });
         self.touch_data(ctx);
     }
 
@@ -398,10 +404,13 @@ impl App {
     pub fn restore_trashed(&mut self, ctx: &egui::Context, entry: &str) {
         let Some(r) = self.data.restore_from_trash(entry) else { return };
         let t = self.s();
+        let idea = self.data.task(&r.id).is_some_and(|x| x.idea);
         let text = if r.project_missing {
-            t.restored_inbox
+            if idea { t.idea_restored_inbox } else { t.restored_inbox }
         } else if r.detached {
-            t.restored_detached
+            if idea { t.idea_restored_detached } else { t.restored_detached }
+        } else if idea {
+            t.idea_restored
         } else {
             t.restored
         };
@@ -540,8 +549,8 @@ impl App {
         let t = self.s();
         match self.data.make_subtask(id, parent, self.now) {
             Ok(()) => self.touch_data(ctx),
-            Err(SubtaskError::Recurring) => self.notify(ctx, t.no_subtask_recurring.to_string()),
-            Err(SubtaskError::HasSubtasks | SubtaskError::ParentIsSubtask) => self.notify(ctx, t.no_subtask_has_subtasks.to_string()),
+            Err(SubtaskError::Recurring) => self.notify(ctx, self.blocked_text(id, t.no_subtask_recurring, t.no_subidea_recurring)),
+            Err(SubtaskError::HasSubtasks | SubtaskError::ParentIsSubtask) => self.notify(ctx, self.blocked_text(id, t.no_subtask_has_subtasks, t.no_subidea_has_subtasks)),
             Err(_) => {}
         }
     }
@@ -549,6 +558,32 @@ impl App {
     pub fn convert_to_task(&mut self, ctx: &egui::Context, id: &str) {
         if self.data.convert_to_task(id, self.now) {
             self.touch_data(ctx);
+        }
+    }
+
+    fn blocked_text(&self, id: &str, task: &'static str, idea: &'static str) -> String {
+        if self.data.task(id).is_some_and(|t| t.idea) { idea } else { task }.to_string()
+    }
+
+    /// "Move to ideas" and "Turn into task": the task and its subtasks change kind, everything else stays.
+    pub fn set_idea(&mut self, ctx: &egui::Context, id: &str, idea: bool) {
+        if !self.data.set_idea(id, idea, self.now) {
+            return;
+        }
+        // The row is on the other tab now: Delete must not act on it.
+        self.selected = None;
+        self.touch_data(ctx);
+        let t = self.s();
+        self.notify(ctx, if idea { t.now_idea } else { t.now_task }.to_string());
+    }
+
+    /// Switches between the "Tasks" and "Ideas" tabs: filters, the selection and a drag do not carry over.
+    pub fn set_tab(&mut self, ideas: bool) {
+        if self.ideas_tab != ideas {
+            self.ideas_tab = ideas;
+            self.filter = ListFilter::default();
+            self.selected = None;
+            self.list_drag = None;
         }
     }
 
@@ -582,6 +617,9 @@ impl App {
         if self.cfg.nav != nav {
             self.cfg.nav = nav;
             self.filter = ListFilter::default();
+            self.ideas_tab = false;
+            self.selected = None;
+            self.list_drag = None;
             self.touch_cfg(ctx);
         }
     }
@@ -618,7 +656,7 @@ impl App {
         self.data
             .tasks
             .iter()
-            .filter(|t| t.profile == profile && t.project_id.as_deref() == project && calendar::is_overdue(t, self.now))
+            .filter(|t| !t.idea && t.profile == profile && t.project_id.as_deref() == project && calendar::is_overdue(t, self.now))
             .count()
     }
 
@@ -632,7 +670,7 @@ impl App {
             match cmd {
                 Cmd::Show => {}
                 Cmd::OpenTask(id) => self.open_editor(&id),
-                Cmd::NewTask => self.open_quick_add(None),
+                Cmd::NewTask => self.open_quick_add(None, false),
                 Cmd::GoToday => {
                     let n = Nav::Today;
                     self.go(ctx, n);
@@ -676,7 +714,7 @@ impl App {
         let none = Modifiers::NONE;
         let ctrl = Modifiers::COMMAND;
         if ctx.input_mut(|i| i.consume_key(ctrl, Key::N)) {
-            self.open_quick_add(None);
+            self.open_quick_add(None, self.ideas_tab);
         }
         if ctx.input_mut(|i| i.consume_key(ctrl, Key::F)) {
             self.dialog = Some(Dialog::Search { query: String::new(), focus: true });
@@ -729,14 +767,15 @@ impl App {
                 }
             }
             if ctx.input_mut(|i| i.consume_key(none, Key::Delete)) {
-                if let Some(id) = self.selected.clone() {
+                // Only what the current view can show: an idea never goes while the "Tasks" tab is up, or back.
+                if let Some(id) = self.selected.clone().filter(|id| self.data.task(id).is_some_and(|t| t.idea == self.ideas_tab)) {
                     self.ask_delete(&id);
                 }
             }
         }
     }
 
-    pub fn open_quick_add(&mut self, date: Option<NaiveDate>) {
+    pub fn open_quick_add(&mut self, date: Option<NaiveDate>, idea: bool) {
         let (profile, project) = match &self.cfg.nav {
             Nav::Inbox(p) => (*p, None),
             Nav::Project(id) => match self.data.project(id) {
@@ -751,7 +790,7 @@ impl App {
                 None,
             ),
         };
-        self.dialog = Some(Dialog::QuickAdd { title: String::new(), profile, project, date, focus: true });
+        self.dialog = Some(Dialog::QuickAdd { title: String::new(), profile, project, date, idea, focus: true });
     }
 }
 
@@ -765,7 +804,7 @@ impl eframe::App for App {
             // Test hook: `PLANORA_TEST_TASK_AT_EXIT=<title>` adds a task right before the exit, to prove that the
             // exit path flushes unsaved changes (see tasks/selfupdate_live_test.py `--expect-in-data`).
             if let Ok(title) = std::env::var("PLANORA_TEST_TASK_AT_EXIT") {
-                self.add_task(ctx, Profile::Work, None, &title, None);
+                self.add_task(ctx, Profile::Work, None, &title, None, false);
             }
             self.quit(ctx);
         }

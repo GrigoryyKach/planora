@@ -14,7 +14,7 @@ impl App {
     pub(super) fn dialog_ui(&mut self, ctx: &egui::Context, p: &Pal) {
         let Some(d) = self.dialog.take() else { return };
         let next = match d {
-            Dialog::QuickAdd { title, profile, project, date, focus } => self.quick_add(ctx, p, title, profile, project, date, focus),
+            Dialog::QuickAdd { title, profile, project, date, idea, focus } => self.quick_add(ctx, p, title, profile, project, date, idea, focus),
             Dialog::Search { query, focus } => self.search(ctx, p, query, focus),
             Dialog::Project(f) => self.project_dialog(ctx, p, f),
             Dialog::ConfirmDeleteProject { id, move_to_inbox } => self.confirm_delete_project(ctx, p, id, move_to_inbox),
@@ -45,6 +45,7 @@ impl App {
         mut profile: Profile,
         mut project: Option<String>,
         date: Option<NaiveDate>,
+        idea: bool,
         focus: bool,
     ) -> Option<Dialog> {
         let t = self.s();
@@ -52,7 +53,7 @@ impl App {
         let mut pick: Option<Rect> = None;
         let mut date = date;
         let backdrop = modal(ctx, p, "quick-add", 440.0, |ui: &mut Ui| {
-            ui.label(RichText::new(t.new_task).font(theme::medium(18.0)).color(p.text));
+            ui.label(RichText::new(if idea { t.new_idea } else { t.new_task }).font(theme::medium(18.0)).color(p.text));
             ui.add_space(16.0);
             let r = widgets::input(ui, &mut title, t.title_hint, ui.available_width());
             if focus {
@@ -84,8 +85,12 @@ impl App {
                         }
                     });
             });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
+            if !idea {
+                ui.add_space(8.0);
+            }
+            // An idea has no date row.
+            if !idea {
+                ui.horizontal(|ui| {
                 ui.label(RichText::new(t.date_label).font(theme::reg(14.0)).color(p.text2));
                 let text = date.map(|d| fmt::date_full(self.lang, d)).unwrap_or_else(|| t.set_date.to_string());
                 let resp = widgets::btn(ui, &text, Btn::Secondary, p);
@@ -95,7 +100,8 @@ impl App {
                 if date.is_some() && widgets::icon_button(ui, Icon::X, 26.0, p).clicked() {
                     date = None;
                 }
-            });
+                });
+            }
             ui.add_space(24.0);
             let f = footer(ui, self, p, None, &[t.cancel], t.add, !title.trim().is_empty());
             submit |= f.primary;
@@ -103,13 +109,13 @@ impl App {
         });
         if let Some(r) = pick {
             // Keep the typed text while the picker is open.
-            self.dialog = Some(Dialog::QuickAdd { title: title.clone(), profile, project: project.clone(), date, focus: false });
+            self.dialog = Some(Dialog::QuickAdd { title: title.clone(), profile, project: project.clone(), date, idea, focus: false });
             self.open_picker(DateTarget::QuickAdd, super::below(r), date);
             return None;
         }
         if submit && !title.trim().is_empty() {
             let pid = project.clone();
-            self.add_task(ctx, profile, project, &title, date);
+            self.add_task(ctx, profile, project, &title, date, idea);
             if date.is_none() && matches!(self.cfg.nav, Nav::Today | Nav::Calendar | Nav::Settings) {
                 // A task without a date only shows up in lists; tell the user where it went.
                 let place = match pid.as_deref().and_then(|id| self.project_name(id)) {
@@ -123,7 +129,7 @@ impl App {
         if close || backdrop {
             return None;
         }
-        Some(Dialog::QuickAdd { title, profile, project, date, focus: false })
+        Some(Dialog::QuickAdd { title, profile, project, date, idea, focus: false })
     }
 
     fn search(&mut self, ctx: &egui::Context, p: &Pal, mut query: String, focus: bool) -> Option<Dialog> {
@@ -131,7 +137,7 @@ impl App {
         let mut open: Option<String> = None;
         let q = query.trim().to_lowercase();
         let mut hits: Vec<&crate::model::Task> = self.data.search(&query);
-        hits.sort_by_key(|x| x.is_closed());
+        hits.sort_by_key(|x| (x.idea, x.is_closed()));
         let total = hits.len();
         hits.truncate(40);
         let mut enter = false;
@@ -161,12 +167,21 @@ impl App {
                     for task in &hits {
                         let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
                         ui.painter().rect_filled(rect, theme::R_CONTROL as f32, theme::alpha(p.raised, (theme::fade(ui, resp.id.with("hover"), resp.hovered()) * 255.0) as u8));
-                        widgets::status_mark(ui.painter(), pos2(rect.left() + 18.0, rect.center().y), task.status, task.is_closed(), p);
+                        let mark = pos2(rect.left() + 18.0, rect.center().y);
+                        if task.idea {
+                            widgets::icon(ui.painter(), Icon::Lightbulb, mark, 17.0, p.muted);
+                        } else {
+                            widgets::status_mark(ui.painter(), mark, task.status, task.is_closed(), p);
+                        }
                         ui.painter().circle_filled(pos2(rect.right() - 14.0, rect.center().y), 4.0, self.color_of(task.profile));
-                        let name = task.project_id.as_deref().and_then(|id| self.project_name(id)).unwrap_or("");
+                        let project = task.project_id.as_deref().and_then(|id| self.project_name(id));
+                        let name = match (task.idea, project) {
+                            (true, p) => format!("{} · {}", p.unwrap_or(t.inbox), t.ideas),
+                            (false, p) => p.unwrap_or("").to_string(),
+                        };
                         let mut rx = rect.right() - 30.0;
                         if !name.is_empty() {
-                            let g = ui.painter().layout_no_wrap(name.to_string(), theme::reg(12.0), p.muted);
+                            let g = ui.painter().layout_no_wrap(name, theme::reg(12.0), p.muted);
                             rx -= g.size().x;
                             ui.painter().galley(pos2(rx, rect.center().y - g.size().y / 2.0), g, p.muted);
                             rx -= 12.0;
@@ -276,12 +291,13 @@ impl App {
         let t = self.s();
         let pr = self.data.project(&id).cloned()?;
         let count = self.data.tasks.iter().filter(|x| x.project_id.as_deref() == Some(&id)).count();
+        let ideas = self.data.tasks.iter().filter(|x| x.project_id.as_deref() == Some(&id) && x.idea).count();
         let days = self.cfg.trash_days;
         let (mut close, mut confirm) = (false, false);
         let backdrop = modal(ctx, p, "del-project", 440.0, |ui: &mut Ui| {
             ui.label(RichText::new(t.delete_project_q.replace("{name}", &pr.name)).font(theme::medium(18.0)).color(p.text));
             ui.add_space(6.0);
-            theme::hint(ui, &crate::i18n::plural(self.lang, count, &t.tasks_plural), p);
+            theme::hint(ui, &self.count_line(count - ideas, ideas), p);
             if count > 0 && !to_inbox {
                 ui.add_space(2.0);
                 theme::hint(ui, &t.trash_note_many.replace("{n}", &days.to_string()), p);

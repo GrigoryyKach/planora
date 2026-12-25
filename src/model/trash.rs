@@ -64,8 +64,9 @@ impl Data {
         let mut slot = entry.index.min(self.tasks.len());
         match parent {
             Some(pid) if self.task(&pid).is_some_and(|p| p.parent_id.is_none()) => {
-                let (profile, project) = self.task(&pid).map(|p| (p.profile, p.project_id.clone())).unwrap_or((Profile::Personal, None));
+                let (profile, project, idea) = self.task(&pid).map(|p| (p.profile, p.project_id.clone(), p.idea)).unwrap_or((Profile::Personal, None, false));
                 for t in &mut entry.tasks {
+                    t.idea = idea;
                     t.profile = profile;
                     t.project_id = project.clone();
                 }

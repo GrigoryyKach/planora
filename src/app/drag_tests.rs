@@ -37,6 +37,7 @@ impl App {
             editor: None,
             selected: None,
             list_drag: None,
+            ideas_tab: false,
             dialog: None,
             picker: None,
             toast: None,
@@ -802,4 +803,155 @@ fn report_lists_completed_tasks_by_project_and_limits_them_to_the_context() {
     // An empty period gives no groups (nothing is saved).
     let none = super::export::ExportTarget::Period { scope: None, from: day(2001, 1, 1), to: day(2001, 1, 31), mode: super::export::ExportMode::Range };
     assert!(h.app.pdf_doc(&none).0.groups.is_empty());
+}
+
+// ───────────────────────── tabs and ideas ─────────────────────────
+
+/// A task "T1", and ideas "I1" (with the subtask "i1a") and "I2".
+fn mixed() -> Data {
+    let mut d = project_data();
+    task(&mut d, "T1");
+    for name in ["I1", "I2"] {
+        let id = task(&mut d, name);
+        d.task_mut(&id).unwrap().idea = true;
+    }
+    d.add_subtask("i1", "i1a", now());
+    d
+}
+
+fn shown(h: &H) -> Vec<String> {
+    h.app.row_rects.iter().map(|r| h.app.data.task(&r.0).unwrap().title.clone()).collect()
+}
+
+impl H {
+    fn key(&mut self, key: Key, mods: Modifiers) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key { key, physical_key: Some(key), pressed, repeat: false, modifiers: mods }]);
+        }
+        self.frames(2);
+    }
+    fn text(&mut self, s: &str) {
+        self.frame(vec![Event::Text(s.into())]);
+        self.frames(2);
+    }
+    fn right_click(&mut self, pos: Pos2) {
+        let button = |pressed| Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        self.frame(vec![Event::PointerMoved(pos)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frames(3);
+    }
+    fn menu_of(&mut self, id: &str) {
+        let r = self.rect(id);
+        self.right_click(pos2(r.left() + 200.0, r.center().y));
+    }
+}
+
+#[test]
+fn each_tab_shows_its_own_rows() {
+    let mut h = H::new(mixed(), |_| {});
+    assert_eq!(shown(&h), ["T1"]);
+    h.click_on("list-tab-1");
+    assert!(h.app.ideas_tab);
+    assert_eq!(shown(&h), ["I1", "i1a", "I2"]);
+    assert!(h.seen("export-pdf-header").is_none(), "no PDF export for ideas");
+    h.click_on("list-tab-0");
+    assert!(!h.app.ideas_tab);
+    assert_eq!(shown(&h), ["T1"]);
+    assert!(h.seen("export-pdf-header").is_some());
+    // Another section starts on "Tasks".
+    h.click_on("list-tab-1");
+    let ctx = h.ctx.clone();
+    h.app.go(&ctx, Nav::Inbox(Profile::Work));
+    assert!(!h.app.ideas_tab);
+    // The Inbox has the tabs too, also without project cards.
+    h.app.data.projects.clear();
+    h.frames(3);
+    h.click_on("list-tab-1");
+    assert!(h.app.ideas_tab);
+}
+
+#[test]
+fn switching_tabs_resets_filters_and_the_selected_row() {
+    let mut h = H::new(mixed(), |_| {});
+    h.app.open_editor("t1");
+    h.frames(2);
+    h.app.close_page();
+    h.app.filter.text = "T".into();
+    h.frames(2);
+    assert_eq!(h.app.selected.as_deref(), Some("t1"));
+    h.click_on("list-tab-1");
+    assert!(h.app.filter.text.is_empty() && h.app.selected.is_none());
+    h.key(Key::Delete, Modifiers::NONE);
+    assert!(h.app.dialog.is_none(), "Delete removes nothing after the tab changed");
+    // An idea opened by search does not stay a target of Delete on the "Tasks" tab.
+    h.click_on("list-tab-0");
+    h.app.open_editor("i1");
+    h.frames(2);
+    h.app.close_page();
+    h.frames(2);
+    h.key(Key::Delete, Modifiers::NONE);
+    assert!(h.app.dialog.is_none());
+}
+
+#[test]
+fn adding_and_ctrl_n_follow_the_tab() {
+    for ideas in [false, true] {
+        let mut h = H::new(mixed(), |_| {});
+        if ideas {
+            h.click_on("list-tab-1");
+        }
+        h.key(Key::N, Modifiers::COMMAND);
+        assert!(matches!(h.app.dialog, Some(Dialog::QuickAdd { idea, .. }) if idea == ideas));
+        h.text("From dialog");
+        h.key(Key::Enter, Modifiers::NONE);
+        let t = h.app.data.tasks.last().unwrap();
+        assert_eq!((t.title.as_str(), t.idea), ("From dialog", ideas));
+        // The row above the list.
+        h.click_on("inline-add");
+        h.text("From row");
+        h.key(Key::Enter, Modifiers::NONE);
+        let t = h.app.data.tasks.last().unwrap();
+        assert_eq!((t.title.as_str(), t.idea), ("From row", ideas));
+    }
+}
+
+#[test]
+fn the_row_menu_converts_a_task_and_back() {
+    let mut h = H::new(mixed(), |_| {});
+    h.menu_of("t1");
+    h.click_on("menu-kind");
+    assert!(h.app.data.task("t1").unwrap().idea);
+    assert!(h.app.data.task("i1").unwrap().idea, "only the chosen one");
+    assert!(h.app.toast.is_some() && shown(&h).is_empty());
+    h.click_on("list-tab-1");
+    h.menu_of("i1");
+    h.click_on("menu-kind");
+    assert!(!h.app.data.task("i1").unwrap().idea);
+    assert!(h.app.data.subtasks_of("i1").iter().all(|s| !s.idea));
+    assert!(h.app.data.task("i2").unwrap().idea);
+}
+
+#[test]
+fn a_subtask_of_an_idea_becomes_a_separate_idea() {
+    let mut h = H::new(mixed(), |_| {});
+    h.click_on("list-tab-1");
+    let sub = h.app.data.subtasks_of("i1")[0].id.clone();
+    h.menu_of(&sub);
+    assert!(h.seen("menu-kind").is_none(), "a subtask cannot change its kind");
+    h.click_on("menu-own");
+    let s = h.app.data.task(&sub).unwrap();
+    assert!(s.idea && s.parent_id.is_none());
+}
+
+#[test]
+fn the_page_menu_converts_an_idea_into_a_task() {
+    let mut h = H::new(mixed(), |_| {});
+    h.app.open_editor("i1");
+    h.frames(3);
+    h.click_on("page-more");
+    h.click_on("page-kind");
+    assert!(!h.app.data.task("i1").unwrap().idea);
+    assert!(h.app.data.subtasks_of("i1").iter().all(|s| !s.idea));
+    assert!(h.app.data.task("i2").unwrap().idea);
 }

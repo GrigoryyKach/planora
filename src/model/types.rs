@@ -7,7 +7,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Current on-disk schema version of `data.json`.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 pub type Id = String;
 
@@ -191,6 +191,10 @@ pub struct Task {
     /// Nesting is one level deep: the parent of a subtask is never a subtask itself.
     #[serde(default)]
     pub parent_id: Option<Id>,
+    /// An idea (schema 5): kept out of Today, the calendar, reminders, counters and the PDF. A subtask has the
+    /// kind of its parent. The number grew so that an older version does not turn ideas into tasks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub idea: bool,
     #[serde(default)]
     pub project_id: Option<Id>,
     pub title: String,
@@ -237,6 +241,7 @@ impl Task {
             id: new_id(),
             profile,
             parent_id: None,
+            idea: false,
             project_id: None,
             title: title.trim().to_string(),
             description: String::new(),

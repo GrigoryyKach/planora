@@ -66,7 +66,7 @@ fn events(task: &Task, from: NaiveDate, to: NaiveDate) -> Vec<(NaiveDateTime, bo
 pub fn timed_for_reminders(tasks: &[Task]) -> Vec<Task> {
     tasks
         .iter()
-        .filter(|t| (t.time.is_some() && t.scheduled.is_some()) || (t.deadline_time.is_some() && t.deadline.is_some()))
+        .filter(|t| !t.idea && ((t.time.is_some() && t.scheduled.is_some()) || (t.deadline_time.is_some() && t.deadline.is_some())))
         .map(|t| {
             let mut t = t.clone();
             if let Some(parent) = t.parent_id.as_deref().and_then(|p| tasks.iter().find(|x| x.id == p)) {

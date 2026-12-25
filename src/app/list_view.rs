@@ -35,6 +35,7 @@ enum RowAct {
     AddSub(String),
     MakeSub(String),
     ToTask(String),
+    Kind(String, bool),
     /// The handle of a row was grabbed: the id and the parent (for a subtask).
     DragStart(String, Option<String>),
 }
@@ -95,7 +96,7 @@ impl App {
             .data
             .tasks
             .iter()
-            .filter(|x| x.parent_id.is_none() && self.scope_matches(scope, x))
+            .filter(|x| x.parent_id.is_none() && x.idea == self.ideas_tab && self.scope_matches(scope, x))
             .filter(|x| self.passes_filter(x) || (self.data.has_subtasks(&x.id) && !self.sub_rows(&x.id).is_empty()))
             .collect();
         match self.cfg.sort {
@@ -176,7 +177,9 @@ impl App {
             let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
             ui.painter().rect_filled(r, 3.0, dot);
             ui.add(egui::Label::new(RichText::new(title).font(theme::medium(24.0)).color(p.text)).truncate());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.header_right(ui, p, false, Some(super::export::ExportTarget::Scope(scope.clone()))));
+            // Ideas are not part of the work report, so their tab has no PDF export.
+            let export = (!self.ideas_tab).then(|| super::export::ExportTarget::Scope(scope.clone()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.header_right(ui, p, false, export));
         });
         ui.add_space(16.0);
 
@@ -207,6 +210,8 @@ impl App {
             if project.is_some() {
                 ui.add_space(8.0);
             }
+            self.tab_bar(ui, p, &scope);
+            ui.add_space(12.0);
             self.quick_add_row(ui, p, profile, project.as_ref().map(|x| x.id.clone()));
             ui.add_space(12.0);
             self.filter_bar(ui, p);
@@ -215,11 +220,14 @@ impl App {
             // Rows.
             let rows = self.list_rows(&scope);
             if rows.is_empty() {
+                #[cfg(any(debug_assertions, test))]
+                self.row_rects.clear();
                 ui.add_space(30.0);
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(t.no_tasks).font(theme::medium(16.0)).color(p.text));
+                    let (title, hint) = if self.ideas_tab { (t.no_ideas, t.no_ideas_hint) } else { (t.no_tasks, t.no_tasks_hint) };
+                    ui.label(RichText::new(title).font(theme::medium(16.0)).color(p.text));
                     ui.add_space(2.0);
-                    theme::hint(ui, t.no_tasks_hint, p);
+                    theme::hint(ui, hint, p);
                 });
                 return;
             }
@@ -363,6 +371,7 @@ impl App {
             }
             RowAct::MakeSub(id) => self.dialog = Some(Dialog::PickParent { id, query: String::new(), focus: true }),
             RowAct::ToTask(id) => self.convert_to_task(ctx, &id),
+            RowAct::Kind(id, idea) => self.set_idea(ctx, &id, idea),
             RowAct::DragStart(id, parent) => self.list_drag = Some(ListDrag { id, parent }),
         }
     }
@@ -422,16 +431,30 @@ impl App {
         resp.on_hover_cursor(CursorIcon::PointingHand).clicked().then(|| pr.id.clone())
     }
 
+    /// The two tabs, "Tasks" and "Ideas", with the number of open items of each.
+    fn tab_bar(&mut self, ui: &mut Ui, p: &Pal, scope: &Scope) {
+        let t = self.s();
+        let open = |idea: bool| self.data.tasks.iter().filter(|x| x.idea == idea && !x.is_closed() && self.scope_matches(scope, x)).count();
+        let items = [(Icon::ListChecks, t.tab_tasks, open(false)), (Icon::Lightbulb, t.ideas, open(true))];
+        if let Some(i) = widgets::tabs(ui, "list-tab", &items, self.ideas_tab as usize, p) {
+            self.set_tab(i == 1);
+        }
+    }
+
     fn quick_add_row(&mut self, ui: &mut Ui, p: &Pal, profile: Profile, project: Option<String>) {
         let ctx = ui.ctx().clone();
         let t = self.s();
-        let id = ui.scope_id().with("inline-add");
+        // Each tab keeps its own half-typed text.
+        let id = ui.scope_id().with(("inline-add", self.ideas_tab));
         let mut text: String = ctx.data_mut(|d| d.get_temp(id).unwrap_or_default());
         let mut added = false;
         ui.horizontal(|ui| {
-            let w = ui.available_width() - 100.0;
-            let resp = widgets::input(ui, &mut text, t.add_task_hint, w);
+            // Input and button together are as wide as the tabs above.
+            let btn = ui.painter().layout_no_wrap(t.add.to_string(), theme::medium(14.0), p.text).size().x + 24.0;
+            let w = (ui.available_width() - btn - ui.spacing().item_spacing.x).max(60.0);
+            let resp = widgets::input(ui, &mut text, if self.ideas_tab { t.add_idea_hint } else { t.add_task_hint }, w - 24.0);
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            widgets::rec(ui, "inline-add", resp.rect);
             let click = widgets::btn(ui, t.add, Btn::Secondary, p).clicked();
             if (enter || click) && !text.trim().is_empty() {
                 added = true;
@@ -442,7 +465,7 @@ impl App {
         });
         if added {
             let title = std::mem::take(&mut text);
-            self.add_task(&ctx, profile, project, &title, None);
+            self.add_task(&ctx, profile, project, &title, None, self.ideas_tab);
         }
         ctx.data_mut(|d| d.insert_temp(id, text));
     }
@@ -498,7 +521,7 @@ impl App {
         let f = theme::medium(12.0);
         let right = rect.right() - 16.0;
         let st = ui.painter();
-        st.text(pos2(rect.left() + TITLE_X, y), Align2::LEFT_CENTER, t.col_title, f.clone(), p.muted);
+        st.text(pos2(rect.left() + TITLE_X, y), Align2::LEFT_CENTER, if self.ideas_tab { t.col_idea } else { t.col_title }, f.clone(), p.muted);
         st.text(pos2(right - cols.prio_x, y), Align2::LEFT_CENTER, t.col_priority, f.clone(), p.muted);
         st.text(pos2(right - cols.deadline_x, y), Align2::LEFT_CENTER, t.col_deadline, f.clone(), p.muted);
         st.text(pos2(right - cols.sched_x, y), Align2::LEFT_CENTER, t.col_scheduled, f, p.muted);
@@ -726,9 +749,9 @@ impl App {
                     ui.close();
                 }
                 let blocked = if task.recurrence.is_some() {
-                    Some(t.no_subtask_recurring)
+                    Some(if task.idea { t.no_subidea_recurring } else { t.no_subtask_recurring })
                 } else if self.data.has_subtasks(&task.id) {
-                    Some(t.no_subtask_has_subtasks)
+                    Some(if task.idea { t.no_subidea_has_subtasks } else { t.no_subtask_has_subtasks })
                 } else {
                     None
                 };
@@ -739,9 +762,19 @@ impl App {
                     act = Some(RowAct::MakeSub(id.clone()));
                     ui.close();
                 }
-            } else if ui.button(t.convert_to_task).clicked() {
-                act = Some(RowAct::ToTask(id.clone()));
-                ui.close();
+                let kind = ui.button(if task.idea { t.to_task } else { t.to_ideas });
+                widgets::rec(ui, "menu-kind", kind.rect);
+                if kind.clicked() {
+                    act = Some(RowAct::Kind(id.clone(), !task.idea));
+                    ui.close();
+                }
+            } else {
+                let own = ui.button(if task.idea { t.separate_idea } else { t.convert_to_task });
+                widgets::rec(ui, "menu-own", own.rect);
+                if own.clicked() {
+                    act = Some(RowAct::ToTask(id.clone()));
+                    ui.close();
+                }
             }
             ui.separator();
             if let Some(pv) = &prev {

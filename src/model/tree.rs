@@ -74,7 +74,7 @@ impl Data {
     /// (subtasks share their parent's profile and project, so one test on the task is enough).
     pub fn count_items(&self, scope: impl Fn(&Task) -> bool) -> ItemCounts {
         let mut c = ItemCounts::default();
-        for t in self.tasks.iter().filter(|t| scope(t)) {
+        for t in self.tasks.iter().filter(|t| !t.idea && scope(t)) {
             if t.status != Status::Cancelled {
                 c.total += 1;
             }
@@ -122,10 +122,11 @@ impl Data {
         self.can_make_subtask(id, parent)?;
         let pos = self.tasks.iter().position(|t| t.id == id).ok_or(SubtaskError::NoSuchTask)?;
         let mut task = self.tasks.remove(pos);
-        let (profile, project) = {
+        let (profile, project, idea) = {
             let p = self.task(parent).ok_or(SubtaskError::NoSuchParent)?;
-            (p.profile, p.project_id.clone())
+            (p.profile, p.project_id.clone(), p.idea)
         };
+        task.idea = idea;
         task.parent_id = Some(parent.to_string());
         task.profile = profile;
         task.project_id = project;
@@ -152,6 +153,7 @@ impl Data {
         let p = self.task(parent).filter(|p| p.parent_id.is_none())?;
         let mut t = Task::new(p.profile, title, now);
         t.project_id = p.project_id.clone();
+        t.idea = p.idea;
         t.parent_id = Some(parent.to_string());
         let id = t.id.clone();
         let slot = self.subtask_slot(parent);
@@ -215,12 +217,26 @@ impl Data {
         true
     }
 
-    /// Copies the parent's profile and project to its subtasks (call after the parent moved).
+    /// Turns a top-level task into an idea or back, together with its subtasks. `false` if nothing changed.
+    pub fn set_idea(&mut self, id: &str, idea: bool, now: NaiveDateTime) -> bool {
+        match self.task_mut(id) {
+            Some(t) if t.parent_id.is_none() && t.idea != idea => {
+                t.idea = idea;
+                t.updated = now;
+            }
+            _ => return false,
+        }
+        self.sync_children(id);
+        true
+    }
+
+    /// Copies the parent's profile, project and kind to its subtasks (call after the parent changed).
     pub fn sync_children(&mut self, parent: &str) {
-        let Some((profile, project)) = self.task(parent).map(|p| (p.profile, p.project_id.clone())) else { return };
+        let Some((profile, project, idea)) = self.task(parent).map(|p| (p.profile, p.project_id.clone(), p.idea)) else { return };
         for t in self.tasks.iter_mut().filter(|t| t.parent_id.as_deref() == Some(parent)) {
             t.profile = profile;
             t.project_id = project.clone();
+            t.idea = idea;
         }
     }
 
@@ -591,5 +607,93 @@ mod tests {
         let hits: Vec<_> = d.search("script").iter().map(|t| t.title.clone()).collect();
         assert_eq!(hits, ["Write script"]);
         assert!(d.search("  ").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod idea_tests {
+    use super::*;
+    use crate::model::calendar::{items_in_range, overdue_items};
+    use crate::model::reminders::{next_reminder, timed_for_reminders};
+    use crate::model::report;
+    use crate::model::ProfileFilter;
+    use chrono::{NaiveDate, NaiveTime};
+
+    fn day(d: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 12, d).unwrap()
+    }
+    fn now() -> NaiveDateTime {
+        day(20).and_hms_opt(9, 0, 0).unwrap()
+    }
+    fn add(d: &mut Data, title: &str, idea: bool) -> Id {
+        let mut t = Task::new(Profile::Work, title, now());
+        t.idea = idea;
+        let id = t.id.clone();
+        d.tasks.push(t);
+        id
+    }
+
+    #[test]
+    fn ideas_are_left_out_of_dates_reminders_counters_and_the_report() {
+        let mut d = Data::default();
+        // Overdue with time, planned today with time, and done.
+        let late = add(&mut d, "late", true);
+        let planned = add(&mut d, "planned", true);
+        let done = add(&mut d, "done", true);
+        for (id, date) in [(&late, day(1)), (&planned, day(20))] {
+            let t = d.task_mut(id).unwrap();
+            t.deadline = Some(date);
+            t.deadline_time = NaiveTime::from_hms_opt(12, 0, 0);
+            t.scheduled = Some(date);
+            t.time = NaiveTime::from_hms_opt(11, 0, 0);
+        }
+        d.task_mut(&done).unwrap().set_status(Status::Done, now());
+        assert!(items_in_range(&d.tasks, day(1), day(31), ProfileFilter::All, false, now()).is_empty());
+        assert!(overdue_items(&d.tasks, now(), ProfileFilter::All).is_empty());
+        let reminders = timed_for_reminders(&d.tasks);
+        assert!(reminders.is_empty());
+        assert!(next_reminder(&reminders, 10, now()).is_none());
+        assert_eq!(d.count_items(|_| true), ItemCounts::default());
+        assert!(report::completed(&d, None, ProfileFilter::All, |_| true).is_empty());
+        // Not even as the parent context of a finished subtask.
+        let sub = d.add_subtask(&planned, "s", now()).unwrap();
+        d.task_mut(&sub).unwrap().set_status(Status::Done, now());
+        assert!(report::completed(&d, None, ProfileFilter::All, |_| true).is_empty());
+    }
+
+    #[test]
+    fn subtasks_share_the_kind_of_their_parent() {
+        let mut d = Data::default();
+        let idea = add(&mut d, "idea", true);
+        let task = add(&mut d, "task", false);
+        let a = d.add_subtask(&idea, "a", now()).unwrap();
+        assert!(d.task(&a).unwrap().idea);
+        let other = add(&mut d, "other", false);
+        d.make_subtask(&other, &idea, now()).unwrap();
+        assert!(d.task(&other).unwrap().idea);
+        // A wrong flag (hand-edited file) is repaired on load.
+        d.task_mut(&a).unwrap().idea = false;
+        d.normalize();
+        assert!(d.task(&a).unwrap().idea);
+        // Converting takes the subtasks along and keeps the order; a subtask cannot be converted on its own.
+        let order: Vec<Id> = d.tasks.iter().map(|t| t.id.clone()).collect();
+        assert!(!d.set_idea(&a, false, now()));
+        assert!(d.set_idea(&idea, false, now()));
+        assert!(!d.task(&idea).unwrap().idea && !d.task(&a).unwrap().idea);
+        assert!(d.set_idea(&idea, true, now()));
+        assert!(d.task(&a).unwrap().idea);
+        assert_eq!(d.tasks.iter().map(|t| t.id.clone()).collect::<Vec<_>>(), order);
+        // "Make a separate idea" keeps the kind.
+        assert!(d.convert_to_task(&a, now()));
+        assert!(d.task(&a).unwrap().idea);
+        // Trash and restore, also a subtask whose parent changed kind meanwhile.
+        d.trash_task(&idea, now());
+        d.restore_from_trash(&idea).unwrap();
+        assert!(d.task(&idea).unwrap().idea && d.task(&other).unwrap().idea);
+        d.trash_task(&other, now());
+        d.set_idea(&idea, false, now());
+        d.restore_from_trash(&other).unwrap();
+        assert!(!d.task(&other).unwrap().idea);
+        assert!(!d.task(&task).unwrap().idea);
     }
 }

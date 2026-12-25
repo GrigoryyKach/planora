@@ -270,8 +270,12 @@ impl App {
         self.date_row(ui, p, t.scheduled_label, &mut task.scheduled, DateTarget::Scheduled(task.id.clone()), Some((plan, &mut task.time)));
         self.date_row(ui, p, t.deadline_label, &mut task.deadline, DateTarget::Deadline(task.id.clone()), Some((dl, &mut task.deadline_time)));
 
+        if task.idea {
+            ui.add(egui::Label::new(RichText::new(t.idea_note).font(theme::reg(12.0)).color(p.muted)).wrap());
+        }
+
         // Reminder.
-        if (task.time.is_some() && task.scheduled.is_some()) || (task.deadline_time.is_some() && task.deadline.is_some()) {
+        if !task.idea && ((task.time.is_some() && task.scheduled.is_some()) || (task.deadline_time.is_some() && task.deadline.is_some())) {
             prop_row(ui, p, t.reminder, |ui| {
                 let def = t.remind_default.replace("{n}", &self.cfg.default_remind.to_string());
                 let mins = [5u32, 10, 15, 30];
@@ -420,7 +424,7 @@ impl App {
         ui.add_space(2.0);
         if pd.all_subs_done {
             ui.horizontal_wrapped(|ui| {
-                theme::hint(ui, t.subtasks_all_done, p);
+                theme::hint(ui, if pd.idea { t.subideas_all_done } else { t.subtasks_all_done }, p);
                 if widgets::btn(ui, t.mark_done, Btn::Link, p).clicked() {
                     acts.mark_done = true;
                 }

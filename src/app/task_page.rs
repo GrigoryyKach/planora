@@ -88,6 +88,7 @@ impl Page {
 /// What the page needs to know about the task's subtasks.
 pub struct PageData {
     pub is_sub: bool,
+    pub idea: bool,
     pub subs: Vec<SubRow>,
     pub sub_done: usize,
     pub sub_total: usize,
@@ -105,6 +106,8 @@ pub struct Acts {
     pub mark_done: bool,
     pub ask_complete: bool,
     pub to_task: bool,
+    /// "Move to ideas" (`Some(true)`) or "Turn into task" (`Some(false)`).
+    pub set_idea: Option<bool>,
     pub delete: bool,
     pub back: bool,
     pub open_parent: bool,
@@ -146,7 +149,7 @@ impl App {
             })
             .collect();
         let (sub_done, sub_total) = self.data.subtask_progress(&orig.id);
-        let pd = PageData { is_sub, subs, sub_done, sub_total, all_subs_done: self.data.all_subtasks_done(&orig.id) && !orig.is_closed() };
+        let pd = PageData { is_sub, idea: orig.idea, subs, sub_done, sub_total, all_subs_done: self.data.all_subtasks_done(&orig.id) && !orig.is_closed() };
         let mut acts = Acts::default();
 
         // The top bar.
@@ -256,6 +259,9 @@ impl App {
         if acts.to_task {
             self.convert_to_task(ctx, &id);
         }
+        if let Some(idea) = acts.set_idea {
+            self.set_idea(ctx, &id, idea);
+        }
         if acts.duplicate {
             self.duplicate_task(ctx, &id);
         }
@@ -265,7 +271,7 @@ impl App {
         if acts.add_sub {
             pg.focus_sub = true;
         }
-        let project = self.data.task(&id).map(|t| (t.profile, t.project_id.clone()));
+        let project = self.data.task(&id).map(|t| (t.profile, t.project_id.clone(), t.idea));
         self.editor = Some(pg);
         if acts.delete {
             self.ask_delete(&id);
@@ -280,12 +286,13 @@ impl App {
                 self.open_editor(&pid);
             }
         } else if acts.go_project {
-            if let Some((profile, project)) = project {
+            if let Some((profile, project, idea)) = project {
                 let nav = match project {
                     Some(pid) => Nav::Project(pid),
                     None => Nav::Inbox(profile),
                 };
                 self.go(ctx, nav);
+                self.set_tab(idea);
             }
         }
     }
@@ -302,6 +309,7 @@ impl App {
         let menu = Rect::from_center_size(pos2(bar.right() - 24.0 - 15.0, bar.center().y), vec2(30.0, 30.0));
         let mut m = ui.new_child(UiBuilder::new().max_rect(menu));
         let more = widgets::icon_button(&mut m, Icon::Ellipsis, 30.0, p).on_hover_text(t.more_actions);
+        widgets::rec(&m, "page-more", more.rect);
         egui::Popup::menu(&more).show(|ui| {
             ui.set_min_width(200.0);
             if !task.is_closed() && ui.button(t.mark_done).clicked() {
@@ -309,7 +317,7 @@ impl App {
                 ui.close();
             }
             if is_sub {
-                if ui.button(t.convert_to_task).clicked() {
+                if ui.button(if task.idea { t.separate_idea } else { t.convert_to_task }).clicked() {
                     acts.to_task = true;
                     ui.close();
                 }
@@ -319,9 +327,9 @@ impl App {
                     ui.close();
                 }
                 let blocked = if task.recurrence.is_some() {
-                    Some(t.no_subtask_recurring)
+                    Some(if task.idea { t.no_subidea_recurring } else { t.no_subtask_recurring })
                 } else if self.data.has_subtasks(&task.id) {
-                    Some(t.no_subtask_has_subtasks)
+                    Some(if task.idea { t.no_subidea_has_subtasks } else { t.no_subtask_has_subtasks })
                 } else {
                     None
                 };
@@ -330,6 +338,12 @@ impl App {
                     r.on_disabled_hover_text(why);
                 } else if r.clicked() {
                     acts.make_sub = true;
+                    ui.close();
+                }
+                let kind = ui.button(if task.idea { t.to_task } else { t.to_ideas });
+                widgets::rec(ui, "page-kind", kind.rect);
+                if kind.clicked() {
+                    acts.set_idea = Some(!task.idea);
                     ui.close();
                 }
             }
@@ -353,6 +367,12 @@ impl App {
         let place = task.project_id.as_deref().and_then(|id| self.project_name(id)).map(str::to_string).unwrap_or_else(|| t.inbox.to_string());
         if crumb(&mut c, &place, p, true) {
             acts.go_project = true;
+        }
+        if task.idea {
+            sep(&mut c, p);
+            if crumb(&mut c, t.ideas, p, true) {
+                acts.go_project = true;
+            }
         }
         if let Some((_, title)) = parent {
             sep(&mut c, p);

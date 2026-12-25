@@ -322,6 +322,33 @@ strings! {
         tray_exit: "Exit", "Выход", "Вихід";
         toast_now: "Now", "Сейчас", "Зараз";
         toast_in_min: "In {n} min", "Через {n} мин", "Через {n} хв";
+
+        // Ideas
+        tab_tasks: "Tasks", "Задачи", "Завдання";
+        ideas: "Ideas", "Идеи", "Ідеї";
+        new_idea: "New idea", "Новая идея", "Нова ідея";
+        add_idea_hint: "Add an idea", "Добавить идею", "Додати ідею";
+        no_ideas: "No ideas yet", "Идей пока нет", "Ідей поки немає";
+        no_ideas_hint: "Write down what you might do someday", "Запишите то, что когда-нибудь можно сделать", "Запишіть те, що колись можна зробити";
+        col_idea: "Idea", "Идея", "Ідея";
+        to_task: "Turn into task", "Превратить в задачу", "Перетворити на завдання";
+        to_ideas: "Move to ideas", "Перенести в идеи", "Перенести в ідеї";
+        separate_idea: "Make separate idea", "Сделать отдельной идеей", "Зробити окремою ідеєю";
+        now_task: "Moved to tasks", "Перенесено в задачи", "Перенесено в завдання";
+        now_idea: "Moved to ideas", "Перенесено в идеи", "Перенесено в ідеї";
+        idea_note: "Ideas do not show in Today or the calendar and never remind.", "Идеи не показываются в «Сегодня» и календаре и не напоминают.", "Ідеї не показуються в «Сьогодні» й календарі та не нагадують.";
+        delete_idea_q: "Delete idea?", "Удалить идею?", "Видалити ідею?";
+        trash_note_idea: "It will be moved to the Trash and can be restored for {n} days.", "Она попадёт в Корзину, и её можно будет восстановить в течение {n} дней.", "Вона потрапить до Кошика, і її можна буде відновити протягом {n} днів.";
+        idea_trashed: "Idea moved to Trash", "Идея перемещена в Корзину", "Ідею переміщено до Кошика";
+        idea_restored: "Idea restored", "Идея восстановлена", "Ідею відновлено";
+        idea_restored_inbox: "The project no longer exists: restored to the Inbox", "Проекта больше нет: идея восстановлена во «Входящие»", "Проєкту вже немає: ідею відновлено до «Вхідних»";
+        idea_restored_detached: "The parent idea is gone: restored as a separate idea", "Родительской идеи нет: восстановлена как отдельная идея", "Батьківської ідеї немає: відновлено як окрему ідею";
+        only_the_idea: "Only the idea", "Только идею", "Лише ідею";
+        subideas_all_done: "All subtasks done, mark the idea done?", "Все подзадачи выполнены, отметить идею выполненной?", "Усі підзавдання виконано, позначити ідею виконаною?";
+        no_subidea_recurring: "A repeating idea cannot become a subtask", "Повторяющаяся идея не может стать подзадачей", "Ідея, що повторюється, не може стати підзавданням";
+        no_subidea_has_subtasks: "An idea with subtasks cannot become a subtask", "Идея с подзадачами не может стать подзадачей", "Ідея з підзавданнями не може стати підзавданням";
+        pick_parent_idea_hint: "Search for the parent idea", "Найдите родительскую идею", "Знайдіть батьківську ідею";
+        no_idea_candidates: "No ideas to choose from", "Нет подходящих идей", "Немає ідей для вибору";
     }
     plural {
         tasks_plural: ["{n} task", "{n} tasks", "{n} tasks"], ["{n} задача", "{n} задачи", "{n} задач"], ["{n} завдання", "{n} завдання", "{n} завдань"];
@@ -329,6 +356,7 @@ strings! {
         subtasks_plural: ["and {n} subtask", "and {n} subtasks", "and {n} subtasks"], ["и {n} подзадача", "и {n} подзадачи", "и {n} подзадач"], ["і {n} підзавдання", "і {n} підзавдання", "і {n} підзавдань"];
         open_subtasks_plural: ["{n} subtask is still open", "{n} subtasks are still open", "{n} subtasks are still open"], ["{n} подзадача ещё не выполнена", "{n} подзадачи ещё не выполнены", "{n} подзадач ещё не выполнены"], ["{n} підзавдання ще не виконано", "{n} підзавдання ще не виконано", "{n} підзавдань ще не виконано"];
         deletes_in_plural: ["Deletes in {n} day", "Deletes in {n} days", "Deletes in {n} days"], ["Удалится через {n} день", "Удалится через {n} дня", "Удалится через {n} дней"], ["Видалиться через {n} день", "Видалиться через {n} дні", "Видалиться через {n} днів"];
+        ideas_plural: ["{n} idea", "{n} ideas", "{n} ideas"], ["{n} идея", "{n} идеи", "{n} идей"], ["{n} ідея", "{n} ідеї", "{n} ідей"];
         projects_plural: ["{n} project", "{n} projects", "{n} projects"], ["{n} проект", "{n} проекта", "{n} проектов"], ["{n} проєкт", "{n} проєкти", "{n} проєктів"];
         pdf_subs_plural: ["including {n} subtask", "including {n} subtasks", "including {n} subtasks"], ["в том числе {n} подзадача", "в том числе {n} подзадачи", "в том числе {n} подзадач"], ["зокрема {n} підзавдання", "зокрема {n} підзавдання", "зокрема {n} підзавдань"];
     }

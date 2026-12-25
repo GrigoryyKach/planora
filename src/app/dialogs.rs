@@ -21,7 +21,7 @@ pub struct ProjectForm {
 }
 
 pub enum Dialog {
-    QuickAdd { title: String, profile: Profile, project: Option<String>, date: Option<NaiveDate>, focus: bool },
+    QuickAdd { title: String, profile: Profile, project: Option<String>, date: Option<NaiveDate>, idea: bool, focus: bool },
     Search { query: String, focus: bool },
     Project(ProjectForm),
     ConfirmDeleteProject { id: String, move_to_inbox: bool },

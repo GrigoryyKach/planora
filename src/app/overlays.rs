@@ -29,15 +29,9 @@ impl App {
             if let Some(f) = from {
                 theme::hint(ui, f, p);
             }
-            theme::hint(
-                ui,
-                &format!(
-                    "{} · {}",
-                    crate::i18n::plural(self.lang, data.tasks.len(), &t.tasks_plural),
-                    crate::i18n::plural(self.lang, data.projects.len(), &t.projects_plural)
-                ),
-                p,
-            );
+            let ideas = data.tasks.iter().filter(|x| x.idea).count();
+            let line = format!("{} · {}", self.count_line(data.tasks.len() - ideas, ideas), crate::i18n::plural(self.lang, data.projects.len(), &t.projects_plural));
+            theme::hint(ui, &line, p);
             ui.add_space(4.0);
             theme::hint(ui, t.replace_hint, p);
             ui.add_space(24.0);
@@ -92,6 +86,13 @@ impl App {
         self.flush();
         let msg = self.s().data_replaced.to_string();
         self.notify(ctx, msg);
+    }
+
+    /// "17 tasks · 3 ideas"; without ideas just the tasks.
+    pub(super) fn count_line(&self, tasks: usize, ideas: usize) -> String {
+        let t = self.s();
+        let line = crate::i18n::plural(self.lang, tasks, &t.tasks_plural);
+        if ideas == 0 { line } else { format!("{line} · {}", crate::i18n::plural(self.lang, ideas, &t.ideas_plural)) }
     }
 
     pub(super) fn missed_dialog(&mut self, ctx: &egui::Context, p: &Pal, list: Vec<Reminder>) -> Option<Dialog> {
@@ -194,7 +195,7 @@ impl App {
         }
         if add {
             self.day_panel = None;
-            self.open_quick_add(Some(day));
+            self.open_quick_add(Some(day), false);
             return;
         }
         if action.is_some() {
