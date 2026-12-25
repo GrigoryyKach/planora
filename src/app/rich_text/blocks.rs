@@ -84,7 +84,7 @@ fn indent_of(line: &str) -> usize {
     n
 }
 
-fn fence_len(line: &str) -> usize {
+pub(super) fn fence_len(line: &str) -> usize {
     let t = line.trim_start();
     let n = t.chars().take_while(|c| *c == '`').count();
     if n >= 3 { n } else { 0 }

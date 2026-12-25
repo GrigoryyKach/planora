@@ -190,6 +190,10 @@ strings! {
         fmt_image: "Image", "Картинка", "Зображення";
         image_missing: "Image not found", "Картинка не найдена", "Зображення не знайдено";
         image_open: "Open in the viewer", "Открыть в просмотрщике", "Відкрити в переглядачі";
+        mention_open: "Open task", "Открыть задачу", "Відкрити завдання";
+        mention_open_idea: "Open idea", "Открыть идею", "Відкрити ідею";
+        mention_trashed: "The task is in the Trash", "Задача в Корзине", "Завдання в Кошику";
+        mention_gone: "This task no longer exists", "Этой задачи больше нет", "Цього завдання вже немає";
         image_copy: "Copy image", "Копировать картинку", "Копіювати зображення";
         image_copied: "Image copied", "Картинка скопирована", "Зображення скопійовано";
         image_copy_failed: "Could not copy the image", "Не удалось скопировать картинку", "Не вдалося скопіювати зображення";

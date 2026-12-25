@@ -69,6 +69,11 @@ impl Page {
         }
     }
 
+    /// Esc on the "@" list of the description closes only the list.
+    pub fn dismiss_mention(&mut self) -> bool {
+        self.rich.as_mut().is_some_and(|r| r.dismiss_mention())
+    }
+
     /// Cancels a subtask drag in progress. `true` if there was one (Esc then stops there, the page stays).
     pub fn cancel_sub_drag(&mut self) -> bool {
         self.sub_drag.take().is_some()
@@ -185,6 +190,10 @@ impl App {
                         ui.set_width(w);
                         ui.add_space(28.0);
                         self.text_column(ui, p, &mut pg, &mut task, w, &mut toasts);
+                        // A clicked mention.
+                        if let Some(id) = pg.rich.as_mut().and_then(|r| r.open_task.take()) {
+                            acts.sub_open = Some(id);
+                        }
                         if !wide {
                             ui.add_space(24.0);
                             theme::hairline(ui, p);
@@ -419,7 +428,7 @@ impl App {
 
         // Description.
         if let Some(rich) = &mut pg.rich {
-            let env = Env { t, dir: &self.dir, task_id: &task.id };
+            let env = Env { t, dir: &self.dir, task_id: &task.id, data: &self.data };
             if let Some(md) = rich.show(ui, p, &env, toasts) {
                 task.description = md;
             }
@@ -498,6 +507,10 @@ impl App {
                 task.title = pg.last_title.clone();
                 self.data_dirty = Some(0.0);
             }
+        }
+        // A new title reaches the mentions before the save.
+        if self.data.refresh_mentions() {
+            self.data_dirty = Some(0.0);
         }
         self.flush();
         super::rich_text::images::sweep_task(&self.dir, &pg.id, &self.data);

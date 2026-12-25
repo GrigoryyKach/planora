@@ -2,6 +2,7 @@
 //! drawn small and weak (like source mode in Obsidian); the text between them gets its style.
 
 use super::blocks::Kind;
+use super::mentions;
 use crate::theme::{self, Pal};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{Color32, FontId, Stroke};
@@ -16,6 +17,10 @@ pub struct Style {
     pub link: bool,
     /// The mark itself (`**`, the brackets and the address of a link).
     pub marker: bool,
+    /// The `@Title` of a mention, `[@Title](task:id)`.
+    pub mention: bool,
+    /// A marker that is not shown at all: the brackets and the address of a mention.
+    pub hidden: bool,
 }
 
 /// A piece of the text (byte range) with one style. The pieces cover the whole text, in order.
@@ -64,15 +69,19 @@ pub fn spans(text: &str) -> Vec<Span> {
         if rest.starts_with('[') {
             if let Some(mid) = rest.find("](") {
                 if let Some(end) = rest[mid + 2..].find(')') {
-                    if !rest[1..mid].contains('\n') && !rest[mid + 2..mid + 2 + end].contains(char::is_whitespace) {
+                    let address = &rest[mid + 2..mid + 2 + end];
+                    let task = address.starts_with(mentions::SCHEME);
+                    // A stray "[" before a mention must not swallow it.
+                    if !rest[1..mid].contains('\n') && !address.contains(char::is_whitespace) && !(task && rest[1..mid].contains('[')) {
+                        let mention = task && rest[1..].starts_with('@');
                         flush!(i);
                         let base = cur(bold, italic, strike);
-                        out.push((i..i + 1, Style { marker: true, ..base }));
+                        out.push((i..i + 1, Style { marker: true, hidden: mention, ..base }));
                         if mid > 1 {
-                            out.push((i + 1..i + mid, Style { link: true, ..base }));
+                            out.push((i + 1..i + mid, Style { link: !mention, mention, ..base }));
                         }
                         let close = i + mid + 2 + end + 1;
-                        out.push((i + mid..close, Style { marker: true, ..base }));
+                        out.push((i + mid..close, Style { marker: true, hidden: mention, ..base }));
                         i = close;
                         plain_start = i;
                         continue;
@@ -123,6 +132,12 @@ pub fn strip_inline(text: &str) -> String {
     out.replace("\\*", "*").replace("\\~", "~").replace("\\`", "`")
 }
 
+/// The task id of the mention whose label ends at byte `label_end` (at its `](`).
+pub fn mention_id(text: &str, label_end: usize) -> &str {
+    let rest = &text[label_end + "](".len() + mentions::SCHEME.len()..];
+    rest.split(')').next().unwrap_or("")
+}
+
 /// The link under a byte offset, if the offset is on the text or the address of a link.
 pub fn link_at(text: &str, byte: usize) -> Option<String> {
     let mut i = 0;
@@ -154,12 +169,15 @@ pub fn metrics(kind: Kind) -> (f32, f32) {
     }
 }
 
+const HIDDEN_SIZE: f32 = 0.01;
+
 fn base_font(kind: Kind, bold: bool, size: f32) -> FontId {
     if bold || matches!(kind, Kind::Heading(_)) { theme::medium(size) } else { theme::reg(size) }
 }
 
 /// The layout of one block's text with the marks drawn weak and the styles applied.
-pub fn job(text: &str, kind: Kind, p: &Pal, wrap_width: f32) -> LayoutJob {
+/// `alive` says whether a mentioned task still exists.
+pub fn job(text: &str, kind: Kind, p: &Pal, wrap_width: f32, alive: &dyn Fn(&str) -> bool) -> LayoutJob {
     let (size, line) = metrics(kind);
     let mut job = LayoutJob::default();
     job.wrap.max_width = wrap_width;
@@ -191,11 +209,25 @@ pub fn job(text: &str, kind: Kind, p: &Pal, wrap_width: f32) -> LayoutJob {
             f.color = p.accent;
             f.underline = Stroke::new(1.0, p.accent);
         }
+        if s.mention {
+            if alive(mention_id(text, range.end)) {
+                f.color = p.accent;
+            } else {
+                f.color = p.muted;
+                f.strikethrough = Stroke::new(1.0, p.muted);
+            }
+        }
         if s.marker {
             f.font_id = base_font(kind, false, size * 0.78);
             f.color = theme::alpha(p.muted, 190);
             f.italics = false;
             f.background = Color32::TRANSPARENT;
+        }
+        // Invisible and practically without width; the line keeps its height.
+        if s.hidden {
+            f.font_id = theme::reg(HIDDEN_SIZE);
+            f.color = Color32::TRANSPARENT;
+            f.strikethrough = Stroke::NONE;
         }
         job.append(&text[range], 0.0, f);
     }
@@ -244,6 +276,28 @@ mod tests {
         assert_eq!(strip_inline("**a** *b* ~~c~~ `d` [e](https://f.g)"), "a b c d e");
         assert_eq!(strip_inline("2 * 3"), "2 * 3");
         assert_eq!(strip_inline("\\*literal\\*"), "*literal*");
+    }
+
+    #[test]
+    fn a_mention_hides_its_brackets_and_address() {
+        let ctx = eframe::egui::Context::default();
+        theme::install(&ctx, theme::ThemeMode::Dark);
+        for zoom in [1.0, 1.25, 1.5] {
+            ctx.set_zoom_factor(zoom);
+            let mut widths = [0.0, 0.0];
+            let mut out = ctx.run_ui(Default::default(), |ui| {
+                for (w, text) in widths.iter_mut().zip(["a @Write the script b", "a [@Write the script](task:0123456789abcdef) b"]) {
+                    let job = job(text, Kind::Paragraph, &Pal::dark(), 900.0, &|_| true);
+                    let g = ui.fonts_mut(|f| f.layout_job(job));
+                    assert_eq!(g.rows.len(), 1);
+                    assert!((g.size().y - 21.0).abs() < 0.5, "{}", g.size().y);
+                    *w = g.size().x;
+                }
+            });
+            out.textures_delta.clear();
+            assert!((widths[1] - widths[0]).abs() < 1.5, "zoom {zoom}: {widths:?}");
+        }
+        assert_eq!(strip_inline("see [@A b](task:1)."), "see @A b.");
     }
 
     #[test]

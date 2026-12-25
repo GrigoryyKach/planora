@@ -70,6 +70,8 @@ struct H {
     app: App,
     t: f64,
     size: egui::Vec2,
+    /// What egui was asked to do outside the window (clipboard, browser).
+    commands: Vec<egui::OutputCommand>,
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -105,7 +107,7 @@ impl H {
         cfg.expanded = data.tasks.iter().filter_map(|t| t.parent_id.clone()).collect();
         tweak(&mut cfg);
         let app = App::for_test(&ctx, cfg, tmp("app"), data);
-        let mut h = H { ctx, app, t: 1.0, size: vec2(1100.0, 780.0) };
+        let mut h = H { ctx, app, t: 1.0, size: vec2(1100.0, 780.0), commands: Vec::new() };
         h.frames(4);
         h
     }
@@ -120,6 +122,7 @@ impl H {
         let app = &mut self.app;
         let mut out = self.ctx.run_ui(raw, |ui| app.draw(ui));
         out.textures_delta.clear();
+        self.commands.append(&mut out.platform_output.commands);
     }
     fn frames(&mut self, n: usize) {
         for _ in 0..n {
@@ -954,4 +957,218 @@ fn the_page_menu_converts_an_idea_into_a_task() {
     assert!(!h.app.data.task("i1").unwrap().idea);
     assert!(h.app.data.subtasks_of("i1").iter().all(|s| !s.idea));
     assert!(h.app.data.task("i2").unwrap().idea);
+}
+
+// ───────────────────────── mentions ─────────────────────────
+
+/// "Home" with an empty description, and three tasks to mention.
+fn mentionable(description: &str) -> Data {
+    let mut d = project_data();
+    for t in ["Home", "Alpha", "Alpine", "Beta"] {
+        task(&mut d, t);
+    }
+    d.task_mut("home").unwrap().description = description.into();
+    d
+}
+
+/// Opens "Home" with the cursor at the start of its description.
+fn write(description: &str) -> H {
+    let mut h = H::new(mentionable(description), |_| {});
+    h.app.open_editor("home");
+    h.frames(3);
+    h.app.editor.as_mut().unwrap().focus_description();
+    h.frames(3);
+    h
+}
+
+impl H {
+    fn desc(&self) -> String {
+        self.app.data.task("home").unwrap().description.clone()
+    }
+    fn listed(&self) -> Vec<&'static str> {
+        ["alpha", "alpine", "beta", "home"].into_iter().filter(|id| self.seen(&format!("mention-row-{id}")).is_some()).collect()
+    }
+    fn tap(&mut self, key: Key) {
+        self.key(key, Modifiers::NONE);
+    }
+    fn click_at(&mut self, pos: Pos2) {
+        self.press(pos);
+        self.release(pos);
+        self.frames(3);
+    }
+}
+
+#[test]
+fn typing_at_shows_the_list_and_enter_tab_and_arrows_pick() {
+    for (keys, want) in [(vec![Key::Enter], "alpha"), (vec![Key::Tab], "alpha"), (vec![Key::ArrowDown, Key::Enter], "alpine"), (vec![Key::ArrowUp, Key::Enter], "alpine")] {
+        let mut h = write("");
+        h.text("see @al");
+        assert_eq!(h.listed(), ["alpha", "alpine"], "never the open task");
+        for k in keys {
+            h.tap(k);
+        }
+        let title = h.app.data.task(want).unwrap().title.clone();
+        assert_eq!(h.desc(), format!("see [@{title}](task:{want}) "));
+        assert!(h.listed().is_empty());
+        h.text("end");
+        assert_eq!(h.desc(), format!("see [@{title}](task:{want}) end"), "the cursor is after the space");
+    }
+}
+
+#[test]
+fn a_click_on_a_row_inserts_that_task_and_keeps_typing() {
+    for id in ["alpha", "alpine", "beta"] {
+        let mut h = write("");
+        h.text("@");
+        assert_eq!(h.listed(), ["alpha", "alpine", "beta"]);
+        h.click_on(&format!("mention-row-{id}"));
+        h.frames(3);
+        let title = h.app.data.task(id).unwrap().title.clone();
+        assert_eq!(h.desc(), format!("[@{title}](task:{id}) "));
+        assert_eq!(open_id(&h).as_deref(), Some("home"));
+        h.text("x");
+        assert_eq!(h.desc(), format!("[@{title}](task:{id}) x"));
+    }
+}
+
+#[test]
+fn escape_closes_only_the_list_and_the_cursor_stays() {
+    let mut h = write("");
+    h.text("@al");
+    h.key_escape();
+    h.frames(3);
+    assert!(h.app.editor.is_some() && h.listed().is_empty());
+    h.text("p");
+    assert_eq!(h.desc(), "@alp", "the cursor is still in the field");
+    assert!(h.listed().is_empty(), "this @ stays closed");
+    h.text(" @be");
+    assert_eq!(h.listed(), ["beta"], "another @ opens the list again");
+}
+
+#[test]
+fn old_text_and_mail_addresses_open_no_list() {
+    let mut h = write("@al");
+    assert!(h.listed().is_empty());
+    h.tap(Key::End);
+    assert!(h.listed().is_empty(), "only typing opens it");
+    h.text(" name@al");
+    assert!(h.listed().is_empty());
+}
+
+const MENTION: &str = "ab [@Alpha](task:alpha) cd";
+
+#[test]
+fn the_cursor_never_stops_inside_a_mention() {
+    // Right from the start: a, b, space, the mention as one step, space.
+    for (steps, want) in [(3, "ab X[@Alpha](task:alpha) cd"), (4, "ab [@Alpha](task:alpha)X cd"), (5, "ab [@Alpha](task:alpha) Xcd")] {
+        let mut h = write(MENTION);
+        for _ in 0..steps {
+            h.tap(Key::ArrowRight);
+        }
+        h.text("X");
+        assert_eq!(h.desc(), want, "{steps} to the right");
+    }
+    // Left from the end.
+    let mut h = write(MENTION);
+    h.tap(Key::End);
+    for _ in 0..4 {
+        h.tap(Key::ArrowLeft);
+    }
+    h.text("X");
+    assert_eq!(h.desc(), "ab X[@Alpha](task:alpha) cd");
+    // A selection takes the whole mention.
+    let mut h = write(MENTION);
+    for _ in 0..3 {
+        h.tap(Key::ArrowRight);
+    }
+    h.key(Key::ArrowRight, Modifiers::SHIFT);
+    h.text("X");
+    assert_eq!(h.desc(), "ab X cd");
+}
+
+#[test]
+fn backspace_and_delete_remove_a_mention_whole() {
+    for (right, key, mods, want) in [
+        (4, Key::Backspace, Modifiers::NONE, "ab  cd"),
+        (3, Key::Delete, Modifiers::NONE, "ab  cd"),
+        (4, Key::Backspace, Modifiers::COMMAND, "ab  cd"),
+        (3, Key::Delete, Modifiers::COMMAND, "ab  cd"),
+        (5, Key::Backspace, Modifiers::COMMAND, "ab cd"),
+    ] {
+        let mut h = write(MENTION);
+        for _ in 0..right {
+            h.tap(Key::ArrowRight);
+        }
+        h.key(key, mods);
+        assert_eq!(h.desc(), want, "{right} {key:?} {mods:?}");
+    }
+}
+
+#[test]
+fn a_click_opens_the_mentioned_task_and_back_returns() {
+    let mut h = write(MENTION);
+    let at = h.seen("mention-alpha").expect("the mention is drawn");
+    // The empty rest of the line opens nothing.
+    h.click_at(pos2(at.x + 260.0, at.y));
+    assert_eq!(open_id(&h).as_deref(), Some("home"));
+    h.commands.clear();
+    h.click_at(at);
+    assert_eq!(open_id(&h).as_deref(), Some("alpha"));
+    // Ctrl+click neither: task: never goes to the browser.
+    h.app.page_back(&h.ctx.clone());
+    h.frames(4);
+    assert_eq!(open_id(&h).as_deref(), Some("home"));
+    let at = h.seen("mention-alpha").unwrap();
+    let ctrl = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::COMMAND };
+    h.frame(vec![Event::PointerMoved(at)]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::COMMAND)]);
+    h.frame(vec![ctrl(true)]);
+    h.frame(vec![ctrl(false)]);
+    h.frame(vec![Event::ModifiersChanged(Modifiers::NONE)]);
+    h.frames(3);
+    assert!(!h.commands.iter().any(|c| matches!(c, egui::OutputCommand::OpenUrl(_))), "{:?}", h.commands);
+    assert_eq!(h.desc(), MENTION, "clicking edits nothing");
+}
+
+#[test]
+fn a_deleted_task_keeps_its_name_and_a_click_says_so() {
+    let mut h = write(MENTION);
+    let ctx = h.ctx.clone();
+    for (forever, want) in [(false, "The task is in the Trash"), (true, "This task no longer exists")] {
+        if forever {
+            h.app.data.empty_trash();
+        } else {
+            h.app.delete_task(&ctx, "alpha");
+        }
+        h.app.toast = None;
+        h.frames(3);
+        let at = h.seen("mention-alpha").unwrap();
+        h.click_at(at);
+        assert_eq!(open_id(&h).as_deref(), Some("home"));
+        assert_eq!(h.app.toast.as_ref().map(|t| t.text.as_str()), Some(want));
+        assert_eq!(h.desc(), MENTION);
+    }
+}
+
+#[test]
+fn a_rename_reaches_the_mentions_when_the_page_is_left() {
+    let mut h = H::new(mentionable(MENTION), |_| {});
+    let updated = h.app.data.task("home").unwrap().updated;
+    h.app.open_editor("alpha");
+    h.frames(3);
+    h.app.data.task_mut("alpha").unwrap().title = "Omega".into();
+    h.app.close_page();
+    assert_eq!(h.desc(), "ab [@Omega](task:alpha) cd");
+    assert_eq!(h.app.data.task("home").unwrap().updated, updated);
+    assert_eq!(h.app.data.search("@omega").len(), 1);
+}
+
+#[test]
+fn the_report_holds_no_mention_or_address() {
+    let mut d = mentionable(MENTION);
+    d.task_mut("home").unwrap().set_status(Status::Done, now());
+    let h = H::new(d, |_| {});
+    let (doc, _) = h.app.pdf_doc(&super::export::ExportTarget::Scope(super::list_view::Scope::Project(PID.into())));
+    let all = format!("{:?}", doc.groups.iter().flat_map(|g| g.tasks.iter().map(|t| &t.title)).collect::<Vec<_>>());
+    assert!(all.contains("Home") && !all.contains('@') && !all.contains("task:"), "{all}");
 }

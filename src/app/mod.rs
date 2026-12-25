@@ -176,6 +176,8 @@ impl App {
         if purged {
             rich_text::images::remove_tasks(&dir, &rich_text::images::gone_for_good(&before, &data), &data);
         }
+        // Mentions show the titles as they are now (a data file may come from elsewhere).
+        let renamed = data.refresh_mentions();
         // Only parents that still have subtasks keep an "expanded" mark.
         let before = cfg.expanded.len();
         cfg.expanded.retain(|id| data.has_subtasks(id));
@@ -264,7 +266,7 @@ impl App {
             demo_frame: 0,
             text_focused: false,
             modal_was_open: false,
-            data_dirty: purged.then_some(0.0),
+            data_dirty: (purged || renamed).then_some(0.0),
             cfg_dirty,
             last_purge: today,
             quitting: false,
@@ -740,6 +742,7 @@ impl App {
             // A drag in progress is cancelled first: the row goes back and nothing else closes.
             if self.list_drag.take().is_some() {
             } else if self.editor.as_mut().is_some_and(|e| e.cancel_sub_drag()) {
+            } else if self.editor.as_mut().is_some_and(|e| e.dismiss_mention()) {
             } else if self.picker.is_some() {
                 self.picker = None;
             } else if self.dialog.is_some() {

@@ -75,6 +75,7 @@ impl App {
             let _ = storage::write_atomic(&self.dir.join(storage::BACKUP_DIR).join(format!("before-{stamp}.json")), &json);
         }
         self.data = data;
+        self.data.refresh_mentions();
         self.editor = None;
         self.selected = None;
         if let Nav::Project(id) = &self.cfg.nav {

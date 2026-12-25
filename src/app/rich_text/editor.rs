@@ -4,8 +4,10 @@
 use super::blocks::{numbers, parse, serialize, Block, Kind};
 use super::images::{self, ImageCache, ImportError, Tex};
 use super::layout;
+use super::mentions::{self, Mention};
 use super::ops::{self, Caret, Moved};
 use crate::app::widgets::{self, Icon};
+use crate::model::{Data, Task};
 use crate::strings::S;
 use crate::theme::{self, Pal};
 use eframe::egui::text::{CCursor, CCursorRange};
@@ -19,7 +21,22 @@ pub struct Env<'a> {
     pub t: &'static S,
     pub dir: &'a Path,
     pub task_id: &'a str,
+    /// The tasks an "@" mention can point to.
+    pub data: &'a Data,
 }
+
+/// The open "@" list: the block, the position of the "@", the cursor, and where the cursor is on screen.
+struct MentionList {
+    block: u64,
+    at: usize,
+    cursor: usize,
+    query: String,
+    sel: usize,
+    caret: Rect,
+}
+
+const LIST_W: f32 = 340.0;
+const LIST_ROW_H: f32 = 32.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Tool {
@@ -53,6 +70,15 @@ pub struct RichEditor {
     /// Row of the cursor and the last row of each block, from the previous frame.
     rows: HashMap<u64, (usize, usize)>,
     toolbar: Rect,
+    mention: Option<MentionList>,
+    /// The "@" (block, position) whose list was closed with Esc.
+    dismissed: Option<(u64, usize)>,
+    /// Where the list was drawn: the pointer on it keeps it open.
+    list_rect: Rect,
+    /// The cursor of each block on the previous frame, to tell which way it moved.
+    carets: HashMap<u64, usize>,
+    /// A clicked mention: the page of this task is to be opened.
+    pub open_task: Option<String>,
 }
 
 fn take(ctx: &Context, mods: Modifiers, key: Key) -> bool {
@@ -68,7 +94,21 @@ impl RichEditor {
         let mut blocks = parse(md);
         ops::normalize(&mut blocks);
         let synced = serialize(&blocks);
-        RichEditor { blocks, task_id: task_id.to_string(), synced, focus: None, selected: None, active: None, rows: HashMap::new(), toolbar: Rect::NOTHING }
+        RichEditor {
+            blocks,
+            task_id: task_id.to_string(),
+            synced,
+            focus: None,
+            selected: None,
+            active: None,
+            rows: HashMap::new(),
+            toolbar: Rect::NOTHING,
+            mention: None,
+            dismissed: None,
+            list_rect: Rect::NOTHING,
+            carets: HashMap::new(),
+            open_task: None,
+        }
     }
 
     /// Puts the cursor at the start of the first block (Enter in the title).
@@ -76,6 +116,19 @@ impl RichEditor {
         if let Some(b) = self.blocks.first() {
             self.focus = Some(Focus { id: b.id, sel: (0, 0) });
         }
+    }
+
+    /// Esc: closes the "@" list and nothing else, the cursor stays. `false` when no list is shown.
+    pub fn dismiss_mention(&mut self) -> bool {
+        if self.list_rect == Rect::NOTHING {
+            return false;
+        }
+        let Some(m) = self.mention.take() else { return false };
+        self.dismissed = Some((m.block, m.at));
+        self.list_rect = Rect::NOTHING;
+        // egui lets go of the text field on Esc: take it back.
+        self.focus = Some(Focus { id: m.block, sel: (m.cursor, m.cursor) });
+        true
     }
 
     fn fid(&self, block: u64) -> Id {
@@ -131,7 +184,9 @@ impl RichEditor {
 
     fn keys(&mut self, ctx: &Context, env: &Env, out: &mut Vec<String>) {
         if let Some(i) = self.focused(ctx) {
-            self.text_keys(ctx, i);
+            if !self.mention_keys(ctx, env, i) {
+                self.text_keys(ctx, i);
+            }
         } else if let Some(i) = self.selected.and_then(|id| self.index_of(id)) {
             let none = Modifiers::NONE;
             if take(ctx, none, Key::Backspace) || take(ctx, none, Key::Delete) {
@@ -162,10 +217,77 @@ impl RichEditor {
         }
     }
 
+    /// Arrows, Enter and Tab while the "@" list is shown.
+    fn mention_keys(&mut self, ctx: &Context, env: &Env, i: usize) -> bool {
+        let Some(m) = self.mention.as_mut().filter(|m| m.block == self.blocks[i].id) else { return false };
+        let found = mentions::candidates(env.data, &m.query, env.task_id);
+        if found.is_empty() {
+            return false;
+        }
+        let none = Modifiers::NONE;
+        let n = found.len();
+        if take(ctx, none, Key::ArrowUp) {
+            m.sel = (m.sel + n - 1) % n;
+        } else if take(ctx, none, Key::ArrowDown) {
+            m.sel = (m.sel + 1) % n;
+        } else if take(ctx, none, Key::Enter) || take(ctx, none, Key::Tab) {
+            let t = found[m.sel.min(n - 1)];
+            self.pick_mention(t);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// Replaces "@query" with the mention of `task`.
+    fn pick_mention(&mut self, task: &Task) {
+        let Some(m) = self.mention.take() else { return };
+        self.list_rect = Rect::NOTHING;
+        let Some(i) = self.index_of(m.block) else { return };
+        let (text, pos) = mentions::insert(&self.blocks[i].text, m.at, m.cursor, &task.title, &task.id);
+        self.blocks[i].text = text;
+        self.carets.insert(m.block, pos);
+        self.focus = Some(Focus { id: m.block, sel: (pos, pos) });
+    }
+
+    /// A mention is one character to Backspace and Delete, and to the word-wise variants.
+    fn delete_mention(&mut self, ctx: &Context, i: usize, at: usize) -> bool {
+        if self.blocks[i].kind == Kind::Code {
+            return false;
+        }
+        let text = &self.blocks[i].text;
+        let chars: Vec<char> = text.chars().collect();
+        let found = mentions::find(text);
+        let blank = |r: std::ops::Range<usize>| chars[r].iter().all(|c| c.is_whitespace());
+        for mods in [Modifiers::NONE, Modifiers::SHIFT, Modifiers::COMMAND, Modifiers::ALT] {
+            let word = mods == Modifiers::COMMAND || mods == Modifiers::ALT;
+            for (key, back) in [(Key::Backspace, true), (Key::Delete, false)] {
+                let hit = found.iter().find_map(|m| {
+                    if back {
+                        (m.all.end == at || word && m.all.end < at && blank(m.all.end..at)).then(|| (m.all.start, at))
+                    } else {
+                        (m.all.start == at || word && m.all.start > at && blank(at..m.all.start)).then(|| (at, m.all.end))
+                    }
+                });
+                let Some((from, to)) = hit else { continue };
+                if take(ctx, mods, key) {
+                    let range = ops::byte_at(text, from)..ops::byte_at(text, to);
+                    self.blocks[i].text.replace_range(range, "");
+                    self.focus = Some(Focus { id: self.blocks[i].id, sel: (from, from) });
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     fn text_keys(&mut self, ctx: &Context, i: usize) {
         let (s, e) = self.selection(ctx, i);
         let kind = self.blocks[i].kind;
         let (none, shift, cmd) = (Modifiers::NONE, Modifiers::SHIFT, Modifiers::COMMAND);
+        if s == e && self.delete_mention(ctx, i, s) {
+            return;
+        }
         let tools: [(Modifiers, Key, Tool); 5] = [
             (cmd, Key::B, Tool::Mark("**")),
             (cmd, Key::I, Tool::Mark("*")),
@@ -290,9 +412,10 @@ impl RichEditor {
             match self.blocks[idx].kind {
                 Kind::Image => self.image_block(ui, p, env, idx, &mut acts, out),
                 Kind::Rule => self.rule_block(ui, p, idx, &mut acts),
-                _ => self.text_block(ui, p, env, idx, nums[idx], single_empty),
+                _ => self.text_block(ui, p, env, idx, nums[idx], single_empty, out),
             }
         }
+        self.mention_list(ui, p, env);
         // The empty space under the last block puts the cursor into it.
         let rest = ui.allocate_response(vec2(ui.available_width(), 40.0), Sense::click());
         if rest.clicked() {
@@ -399,7 +522,8 @@ impl RichEditor {
         }
     }
 
-    fn text_block(&mut self, ui: &mut Ui, p: &Pal, env: &Env, idx: usize, num: u32, hint: bool) {
+    #[allow(clippy::too_many_arguments)]
+    fn text_block(&mut self, ui: &mut Ui, p: &Pal, env: &Env, idx: usize, num: u32, hint: bool, out: &mut Vec<String>) {
         let ctx = ui.ctx().clone();
         let (bid, kind, level) = (self.blocks[idx].id, self.blocks[idx].kind, self.blocks[idx].level);
         let tid = self.fid(bid);
@@ -463,7 +587,7 @@ impl RichEditor {
                 }
                 let width = ui.available_width();
                 let mut layouter = |ui: &Ui, text: &dyn egui::TextBuffer, wrap: f32| {
-                    let job = layout::job(text.as_str(), kind, &pal, wrap);
+                    let job = layout::job(text.as_str(), kind, &pal, wrap, &|id| env.data.task(id).is_some());
                     ui.fonts_mut(|f| f.layout_job(job))
                 };
                 let font = if matches!(kind, Kind::Heading(_)) { theme::medium(size) } else if kind == Kind::Code { theme::mono(size) } else { theme::reg(size) };
@@ -498,6 +622,25 @@ impl RichEditor {
             let bar = Rect::from_min_max(pos2(r.rect.left() - 12.0, r.rect.top()), pos2(r.rect.left() - 9.0, r.rect.bottom()));
             ui.painter().rect_filled(bar, 1.5, p.line_hi);
         }
+        let found = if kind == Kind::Code { Vec::new() } else { mentions::find(&blk.text) };
+        let pointer = r.clicked() || r.dragged() || r.is_pointer_button_down_on();
+        let mut caret = None;
+        if r.has_focus() {
+            if let Some(cr) = output.cursor_range {
+                // The cursor never stops inside a mention.
+                let prev = if pointer { None } else { self.carets.get(&bid).copied() };
+                let primary = mentions::snap(&found, prev, cr.primary.index.0);
+                let secondary = if cr.secondary.index == cr.primary.index { primary } else { mentions::snap(&found, None, cr.secondary.index.0) };
+                if (primary, secondary) != (cr.primary.index.0, cr.secondary.index.0) {
+                    let mut st = TextEditState::load(&ctx, tid).unwrap_or_default();
+                    st.cursor.set_char_range(Some(CCursorRange { primary: CCursor::new(primary), secondary: CCursor::new(secondary), h_pos: None }));
+                    st.store(&ctx, tid);
+                    ctx.request_repaint();
+                }
+                self.carets.insert(bid, primary);
+                caret = Some((primary, output.galley.pos_from_cursor(CCursor::new(primary)).translate(output.galley_pos.to_vec2())));
+            }
+        }
         if r.has_focus() {
             if let Some(cr) = output.cursor_range {
                 let [a, b] = cr.sorted_cursors();
@@ -512,7 +655,7 @@ impl RichEditor {
             if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                 let cursor = output.galley.cursor_from_pos(pos - output.galley_pos);
                 let byte = ops::byte_at(&blk.text, cursor.index.0);
-                if let Some(url) = layout::link_at(&blk.text, byte) {
+                if let Some(url) = layout::link_at(&blk.text, byte).filter(|u| !u.starts_with(mentions::SCHEME)) {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                     if r.clicked() {
                         ctx.open_url(egui::OpenUrl::new_tab(crate::app::task_props::normalize_url(&url)));
@@ -532,6 +675,120 @@ impl RichEditor {
             if let Kind::Todo(d) = blk.kind {
                 blk.kind = Kind::Todo(!d);
             }
+        }
+        #[cfg(test)]
+        for m in &found {
+            if let Some(rect) = label_rects(&output.galley, output.galley_pos, m).into_iter().reduce(Rect::union) {
+                widgets::rec(ui, &format!("mention-{}", m.id), rect);
+            }
+        }
+        // A click on a mention opens its task. Only the drawn label counts, not the empty rest of the line.
+        if r.hovered() {
+            let hit = ui.input(|i| i.pointer.hover_pos()).and_then(|pos| found.iter().find(|m| label_rects(&output.galley, output.galley_pos, m).iter().any(|r| r.contains(pos))));
+            if let Some(m) = hit {
+                ctx.set_cursor_icon(CursorIcon::PointingHand);
+                let task = env.data.task(&m.id);
+                let gone = if env.data.trash.iter().any(|e| e.tasks.iter().any(|t| t.id == m.id)) { env.t.mention_trashed } else { env.t.mention_gone };
+                let tip = task.map_or(gone, |t| if t.idea { env.t.mention_open_idea } else { env.t.mention_open });
+                if r.clicked() && !ui.input(|i| i.modifiers.shift) {
+                    match task {
+                        Some(t) => self.open_task = Some(t.id.clone()),
+                        None => out.push(gone.to_string()),
+                    }
+                }
+                egui::Response::clone(r).on_hover_text_at_pointer(tip);
+            }
+        }
+        // The list opens from typing only; once open it follows the cursor.
+        let open = self.mention.as_ref().filter(|m| m.block == bid).map(|m| (m.at, m.query.clone(), m.sel));
+        if r.changed() && self.dismissed.is_some_and(|(b, at)| b == bid && blk.text.chars().nth(at) != Some('@')) {
+            self.dismissed = None;
+        }
+        if let Some((cursor, rect)) = caret.filter(|_| r.changed() || open.is_some()) {
+            // A Markdown shortcut may just have changed the block and moved the cursor: look again next time.
+            let q = (blk.kind != Kind::Code).then(|| mentions::query(&blk.text, cursor)).flatten();
+            match q.filter(|(at, _)| self.dismissed != Some((bid, *at)) && (r.changed() || open.as_ref().is_some_and(|o| o.0 == *at))) {
+                Some((at, query)) => {
+                    let sel = open.filter(|o| o.0 == at && o.1 == query).map_or(0, |o| o.2);
+                    self.mention = Some(MentionList { block: bid, at, cursor, query, sel, caret: rect });
+                }
+                None if open.is_some() => {
+                    self.mention = None;
+                    self.list_rect = Rect::NOTHING;
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// The list of tasks under (or above) the cursor.
+    fn mention_list(&mut self, ui: &mut Ui, p: &Pal, env: &Env) {
+        let ctx = ui.ctx().clone();
+        let Some(m) = &self.mention else { return };
+        // A click on a row takes the focus from the text for a moment: the pointer on the list keeps it open.
+        let focused = ctx.memory(|mem| mem.focused()) == Some(self.fid(m.block));
+        let on_list = ctx.input(|i| i.pointer.interact_pos()).is_some_and(|pos| self.list_rect.contains(pos));
+        if !(focused || on_list || self.focus.is_some()) || self.index_of(m.block).is_none() {
+            self.mention = None;
+            self.list_rect = Rect::NOTHING;
+            return;
+        }
+        let found = mentions::candidates(env.data, &m.query, env.task_id);
+        let caret = m.caret;
+        if found.is_empty() || !ui.clip_rect().contains(caret.center()) {
+            self.list_rect = Rect::NOTHING;
+            return;
+        }
+        let screen = ctx.content_rect();
+        let h = found.len() as f32 * LIST_ROW_H + 10.0;
+        let y = if caret.bottom() + 4.0 + h <= screen.bottom() { caret.bottom() + 4.0 } else { (caret.top() - 4.0 - h).max(screen.top()) };
+        let x = caret.left().min(screen.right() - LIST_W - 8.0).max(screen.left() + 8.0);
+        let sel = m.sel.min(found.len() - 1);
+        let mut picked = None;
+        let mut hovered = None;
+        let area = egui::Area::new(Id::unique("mention-list")).order(egui::Order::Foreground).fixed_pos(pos2(x, y)).show(&ctx, |ui| {
+            egui::Frame::new().fill(p.card).stroke(Stroke::new(1.0, p.line_hi)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::same(4)).shadow(theme::shadow_for(p)).show(ui, |ui| {
+                ui.set_width(LIST_W - 10.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, t) in found.iter().enumerate() {
+                    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), LIST_ROW_H), Sense::hover());
+                    let resp = ui.interact(rect, Id::unique(("mention-row", &t.id)), Sense::CLICK);
+                    widgets::rec(ui, &format!("mention-row-{}", t.id), rect);
+                    if resp.hovered() && ui.input(|i| i.pointer.delta() != egui::Vec2::ZERO) {
+                        hovered = Some(i);
+                    }
+                    if i == sel {
+                        ui.painter().rect_filled(rect, theme::R_CONTROL as f32, p.raised);
+                    }
+                    let mark = pos2(rect.left() + 14.0, rect.center().y);
+                    if t.idea {
+                        widgets::icon(ui.painter(), Icon::Lightbulb, mark, 16.0, p.muted);
+                    } else {
+                        widgets::status_mark(ui.painter(), mark, t.status, t.is_closed(), p);
+                    }
+                    let place = match env.data.parent_of(t) {
+                        Some(parent) => parent.title.clone(),
+                        None => t.project_id.as_deref().and_then(|id| env.data.project(id)).map_or_else(|| env.t.inbox.to_string(), |pr| pr.name.clone()),
+                    };
+                    let place = crate::app::calendar_view::fit_text(ui.painter(), &place, theme::reg(12.0), p.muted, 120.0, None);
+                    let right = rect.right() - 8.0 - place.size().x;
+                    ui.painter().galley(pos2(right, rect.center().y - place.size().y / 2.0), place, p.muted);
+                    let col = if t.is_closed() { p.muted } else { p.text };
+                    let title = crate::app::calendar_view::fit_text(ui.painter(), &t.title, theme::reg(14.0), col, right - rect.left() - 40.0, None);
+                    ui.painter().galley(pos2(rect.left() + 28.0, rect.center().y - title.size().y / 2.0), title, col);
+                    if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                        picked = Some(i);
+                    }
+                }
+            });
+        });
+        self.list_rect = area.response.rect;
+        if let (Some(i), Some(m)) = (hovered, &mut self.mention) {
+            m.sel = i;
+        }
+        if let Some(i) = picked {
+            self.pick_mention(found[i]);
+            ctx.request_repaint();
         }
     }
 
@@ -623,6 +880,18 @@ impl RichEditor {
     }
 }
 
+/// Where the visible `@Title` of a mention is drawn, one rectangle per character.
+fn label_rects(galley: &egui::Galley, at: egui::Pos2, m: &Mention) -> Vec<Rect> {
+    m.label
+        .clone()
+        .filter_map(|c| {
+            let from = galley.pos_from_cursor(CCursor { index: c.into(), prefer_next_row: true });
+            let to = galley.pos_from_cursor(CCursor { index: (c + 1).into(), prefer_next_row: false });
+            (from.top() == to.top()).then(|| Rect::from_min_max(from.min, pos2(to.right(), from.bottom())).translate(at.to_vec2()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,7 +929,8 @@ mod tests {
             let toasts = &mut self.toasts;
             let mut output = self.ctx.run_ui(raw, |ui| {
                 let p = Pal::dark();
-                let env = Env { t: crate::strings::TABLE.get(crate::i18n::Lang::En), dir: &dir, task_id: "task1" };
+                let data = Data::default();
+                let env = Env { t: crate::strings::TABLE.get(crate::i18n::Lang::En), dir: &dir, task_id: "task1", data: &data };
                 if let Some(m) = ed.show(ui, &p, &env, toasts) {
                     md = Some(m);
                 }

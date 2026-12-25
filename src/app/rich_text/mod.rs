@@ -4,4 +4,5 @@ pub mod blocks;
 pub mod editor;
 pub mod images;
 pub mod layout;
+pub mod mentions;
 pub mod ops;
