@@ -61,8 +61,8 @@ impl Page {
         }
     }
 
-    /// Puts the cursor in the description (the screenshot demo).
-    #[cfg(debug_assertions)]
+    /// Puts the cursor in the description (the screenshot demo, tests).
+    #[cfg(any(debug_assertions, test))]
     pub fn focus_description(&mut self) {
         if let Some(r) = &mut self.rich {
             r.focus_start();
